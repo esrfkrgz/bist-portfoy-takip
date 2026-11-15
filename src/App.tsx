@@ -13,7 +13,8 @@ import {
   getStoredWatchlist,
   saveStoredWatchlist,
   getStoredNotes,
-  saveStoredNotes
+  saveStoredNotes,
+  syncStorageWithIndexedDB
 } from './utils/storage';
 import { Header } from './components/Header';
 import { PortfolioStats } from './components/PortfolioStats';
@@ -21,6 +22,9 @@ import { HoldingsTable } from './components/HoldingsTable';
 import { PortfolioAllocation } from './components/PortfolioAllocation';
 import { Watchlist } from './components/Watchlist';
 import { ReversalScanner } from './components/ReversalScanner';
+import { TdSequentialScanner } from './components/TdSequentialScanner';
+import { ScansHub } from './components/ScansHub';
+import { MacroAssets } from './components/MacroAssets';
 import { StockDetailModal } from './components/StockDetailModal';
 import { AddTransactionModal } from './components/AddTransactionModal';
 import { BistScreener } from './components/BistScreener';
@@ -57,7 +61,7 @@ export default function App() {
     (symbol: string) => watchlist.some((w) => w.symbol === symbol),
     [watchlist]
   );
-  const [mainTab, setMainTab] = useState<'portfolio' | 'watch'>('portfolio');
+  const [mainTab, setMainTab] = useState<'portfolio' | 'watch' | 'scans' | 'macro'>('portfolio');
 
   // 2c. Hisse notları: PC'de saklanır (sembol -> not)
   const [notes, setNotes] = useState<Record<string, { text: string; updatedAt: string }>>(getStoredNotes);
@@ -71,6 +75,7 @@ export default function App() {
 
   const [isScreenerOpen, setIsScreenerOpen] = useState(false);
   const [isReversalOpen, setIsReversalOpen] = useState(false);
+  const [isTdSequentialOpen, setIsTdSequentialOpen] = useState(false);
   const [isCashModalOpen, setIsCashModalOpen] = useState(false);
   const [isNewsModalOpen, setIsNewsModalOpen] = useState(false);
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
@@ -184,9 +189,14 @@ export default function App() {
     }
   }, []);
 
-  // "program açıldığında verileri güncellenen": on mount fetch data
+  // "program açıldığında verileri güncellenen": on mount fetch data & IndexedDB sync
   useEffect(() => {
     fetchStocksData();
+    syncStorageWithIndexedDB().then((res) => {
+      if (res.portfolio) setPortfolioData(res.portfolio);
+      if (res.watchlist) setWatchlist(res.watchlist);
+      if (res.notes) setNotes(res.notes);
+    });
   }, [fetchStocksData]);
 
   // Update portfolio transactions
@@ -238,21 +248,89 @@ export default function App() {
     setIsAddModalOpen(true);
   };
 
-  // Delete all transactions for a stock
+  // Delete all transactions for a stock (net harcanan nakit bakiyeye iade edilir)
   const handleDeletePosition = (symbol: string) => {
-    if (confirm(`${symbol} hissesine ait tüm alım/satım işlemlerini silmek istediğinize emin misiniz?`)) {
+    const txs = portfolioData.transactions.filter((tx) => tx.symbol === symbol);
+    if (!txs.length) return;
+
+    if (confirm(`${symbol} hissesine ait tüm (${txs.length}) alım/satım işlemlerini silmek istediğinize emin misiniz?\nİşlemlere ait net nakit tutarı kasanıza iade edilecektir.`)) {
+      let netSpent = 0;
+      txs.forEach((t) => {
+        if (t.type === 'BUY') netSpent += t.totalAmount;
+        else if (t.type === 'SELL') netSpent -= t.totalAmount;
+      });
+
+      let newCash = portfolioData.cash;
+      if (netSpent > 0) {
+        newCash += netSpent;
+      }
+
       const updatedTransactions = portfolioData.transactions.filter(
         (tx) => tx.symbol !== symbol
       );
       const updatedData: PortfolioData = {
         ...portfolioData,
+        cash: newCash,
         transactions: updatedTransactions,
         updatedAt: new Date().toISOString(),
       };
       setPortfolioData(updatedData);
       saveStoredPortfolio(updatedData);
-      showToast(`${symbol} portföyünüzden çıkarıldı.`);
+      showToast(`${symbol} portföyünüzden çıkarıldı, nakit bakiye güncellendi.`);
     }
+  };
+
+  // Tekil işlem düzenleme
+  const handleEditTransaction = (updatedTx: Transaction) => {
+    const oldTx = portfolioData.transactions.find((t) => t.id === updatedTx.id);
+    if (!oldTx) return;
+
+    // Nakit farkı hesabı:
+    const oldCashEffect = oldTx.type === 'BUY' ? -oldTx.totalAmount : oldTx.totalAmount;
+    const newCashEffect = updatedTx.type === 'BUY' ? -updatedTx.totalAmount : updatedTx.totalAmount;
+    const diff = newCashEffect - oldCashEffect;
+
+    const newCash = Math.max(0, portfolioData.cash + diff);
+    const updatedTransactions = portfolioData.transactions.map((t) =>
+      t.id === updatedTx.id ? updatedTx : t
+    );
+
+    const updatedData: PortfolioData = {
+      ...portfolioData,
+      cash: newCash,
+      transactions: updatedTransactions,
+      updatedAt: new Date().toISOString(),
+    };
+
+    setPortfolioData(updatedData);
+    saveStoredPortfolio(updatedData);
+    showToast(`${updatedTx.symbol} işlemi başarıyla güncellendi.`);
+  };
+
+  // Tekil işlem silme
+  const handleDeleteTransaction = (txId: string) => {
+    const tx = portfolioData.transactions.find((t) => t.id === txId);
+    if (!tx) return;
+
+    // Alış siliniyorsa harcanan para nakite geri döner, satış siliniyorsa kasadan düşülür
+    let newCash = portfolioData.cash;
+    if (tx.type === 'BUY') {
+      newCash += tx.totalAmount;
+    } else if (tx.type === 'SELL') {
+      newCash = Math.max(0, newCash - tx.totalAmount);
+    }
+
+    const updatedTransactions = portfolioData.transactions.filter((t) => t.id !== txId);
+    const updatedData: PortfolioData = {
+      ...portfolioData,
+      cash: newCash,
+      transactions: updatedTransactions,
+      updatedAt: new Date().toISOString(),
+    };
+
+    setPortfolioData(updatedData);
+    saveStoredPortfolio(updatedData);
+    showToast(`${tx.symbol} için ${tx.shares} lotluk işlem silindi.`);
   };
 
   // Update cash
@@ -331,7 +409,10 @@ export default function App() {
           setIsAddModalOpen(true);
         }}
         onOpenScreener={() => setIsScreenerOpen(true)}
-        onOpenReversal={() => setIsReversalOpen(true)}
+        onOpenScans={() => setMainTab(mainTab === 'scans' ? 'portfolio' : 'scans')}
+        isScansActive={mainTab === 'scans'}
+        onOpenMacro={() => setMainTab(mainTab === 'macro' ? 'portfolio' : 'macro')}
+        isMacroActive={mainTab === 'macro'}
         onOpenCashModal={() => setIsCashModalOpen(true)}
         onOpenNewsModal={() => setIsNewsModalOpen(true)}
         onOpenBackupModal={() => setIsBackupModalOpen(true)}
@@ -394,44 +475,60 @@ export default function App() {
           </div>
         )}
 
-        {/* Portfolio Stats Key Metric Cards */}
-        <PortfolioStats
-          positions={positions}
-          cash={portfolioData.cash}
-          onOpenCashModal={() => setIsCashModalOpen(true)}
-        />
-
-        {/* Ana sekmeler: Portföy / İzleme Listesi */}
-        <div className="flex items-center gap-2 mb-5">
-          <button
-            onClick={() => setMainTab('portfolio')}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-              mainTab === 'portfolio'
-                ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
-                : 'bg-slate-900 text-slate-300 hover:text-white border border-slate-800'
-            }`}
-          >
-            <Briefcase className="w-4 h-4" />
-            <span>Portföyüm ({positions.length})</span>
-          </button>
-          <button
-            onClick={() => setMainTab('watch')}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-              mainTab === 'watch'
-                ? 'bg-sky-500 text-slate-950 shadow-md shadow-sky-500/20'
-                : 'bg-slate-900 text-slate-300 hover:text-white border border-slate-800'
-            }`}
-          >
-            <Eye className="w-4 h-4" />
-            <span>İzleme Listesi ({watchlist.length})</span>
-          </button>
-        </div>
-
-        {mainTab === 'portfolio' ? (
+        {mainTab === 'macro' ? (
+          /* Makro varlıklar üst navigasyondan açılır */
+          <MacroAssets onBack={() => setMainTab('portfolio')} />
+        ) : mainTab === 'scans' ? (
+          /* Taramalar üst navigasyondan açılır — portföy kartları ve sekme çubuğu gizlenir */
+          <ScansHub
+            onBack={() => setMainTab('portfolio')}
+            isOpenReversal={() => setIsReversalOpen(true)}
+            isOpenTd={() => setIsTdSequentialOpen(true)}
+            onSelectStock={(sym) => setSelectedStockSymbol(sym)}
+            onAddToPortfolio={handleQuickBuy}
+            watchlist={watchlist}
+            onToggleWatch={handleToggleWatch}
+          />
+        ) : (
           <>
-            {/* Main Holdings Table & Controls */}
-            <HoldingsTable
+            {/* Portfolio Stats Key Metric Cards */}
+            <PortfolioStats
               positions={positions}
+              cash={portfolioData.cash}
+              onOpenCashModal={() => setIsCashModalOpen(true)}
+            />
+
+            {/* Ana sekmeler: Portföy / İzleme Listesi */}
+            <div className="flex items-center gap-2 mb-5">
+              <button
+                onClick={() => setMainTab('portfolio')}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+                  mainTab === 'portfolio'
+                    ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
+                    : 'bg-slate-900 text-slate-300 hover:text-white border border-slate-800'
+                }`}
+              >
+                <Briefcase className="w-4 h-4" />
+                <span>Portföyüm ({positions.length})</span>
+              </button>
+              <button
+                onClick={() => setMainTab('watch')}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+                  mainTab === 'watch'
+                    ? 'bg-sky-500 text-slate-950 shadow-md shadow-sky-500/20'
+                    : 'bg-slate-900 text-slate-300 hover:text-white border border-slate-800'
+                }`}
+              >
+                <Eye className="w-4 h-4" />
+                <span>İzleme Listesi ({watchlist.length})</span>
+              </button>
+            </div>
+
+            {mainTab === 'portfolio' && (
+              <>
+                {/* Main Holdings Table & Controls */}
+                <HoldingsTable
+                  positions={positions}
               notes={notes}
               onSelectStock={(symbol) => setSelectedStockSymbol(symbol)}
               onBuyStock={handleQuickBuy}
@@ -450,18 +547,22 @@ export default function App() {
               positions={positions}
               cash={portfolioData.cash}
             />
+              </>
+            )}
+
+            {mainTab === 'watch' && (
+              <Watchlist
+                items={watchlist}
+                stocksMap={stocksMap}
+                portfolioSymbols={portfolioSymbols}
+                notes={notes}
+                onSelectStock={(symbol) => setSelectedStockSymbol(symbol)}
+                onToggleWatch={handleToggleWatch}
+                onAddToPortfolio={handleQuickBuy}
+                onOpenScreener={() => setIsScreenerOpen(true)}
+              />
+            )}
           </>
-        ) : (
-          <Watchlist
-            items={watchlist}
-            stocksMap={stocksMap}
-            portfolioSymbols={portfolioSymbols}
-            notes={notes}
-            onSelectStock={(symbol) => setSelectedStockSymbol(symbol)}
-            onToggleWatch={handleToggleWatch}
-            onAddToPortfolio={handleQuickBuy}
-            onOpenScreener={() => setIsScreenerOpen(true)}
-          />
         )}
       </main>
 
@@ -497,6 +598,8 @@ export default function App() {
         note={selectedStockSymbol ? notes[selectedStockSymbol]?.text || '' : ''}
         noteUpdatedAt={selectedStockSymbol ? notes[selectedStockSymbol]?.updatedAt : undefined}
         onSaveNote={handleSaveNote}
+        onEditTransaction={handleEditTransaction}
+        onDeleteTransaction={handleDeleteTransaction}
       />
 
       <AddTransactionModal
@@ -529,6 +632,18 @@ export default function App() {
         onSelectStock={(sym) => setSelectedStockSymbol(sym)}
         onAddToPortfolio={(sym) => {
           setIsReversalOpen(false);
+          handleQuickBuy(sym);
+        }}
+        watchlist={watchlist}
+        onToggleWatch={handleToggleWatch}
+      />
+
+      <TdSequentialScanner
+        isOpen={isTdSequentialOpen}
+        onClose={() => setIsTdSequentialOpen(false)}
+        onSelectStock={(sym) => setSelectedStockSymbol(sym)}
+        onAddToPortfolio={(sym) => {
+          setIsTdSequentialOpen(false);
           handleQuickBuy(sym);
         }}
         watchlist={watchlist}

@@ -1,4 +1,13 @@
 import { PortfolioData, PortfolioPosition, Transaction, BistStock, NotesMap, StockNote, WatchItem } from '../types';
+import {
+  savePortfolioToIDB,
+  getPortfolioFromIDB,
+  saveWatchlistToIDB,
+  getWatchlistFromIDB,
+  saveNotesToIDB,
+  getNotesFromIDB,
+  createPortfolioSnapshot,
+} from './indexedDB';
 
 const STORAGE_KEY = 'bist_portfolio_tracker_v1';
 const WATCHLIST_KEY = 'bist_watchlist_v1';
@@ -30,6 +39,7 @@ export function getStoredWatchlist(): WatchItem[] {
 export function saveStoredWatchlist(items: WatchItem[]): void {
   try {
     localStorage.setItem(WATCHLIST_KEY, JSON.stringify(items));
+    saveWatchlistToIDB(items);
   } catch (err) {
     console.error('Error saving watchlist:', err);
   }
@@ -58,6 +68,7 @@ export function getStoredNotes(): NotesMap {
 export function saveStoredNotes(notes: NotesMap): void {
   try {
     localStorage.setItem(NOTES_KEY, JSON.stringify(notes));
+    saveNotesToIDB(notes);
   } catch (err) {
     console.error('Error saving notes:', err);
   }
@@ -137,8 +148,59 @@ export function saveStoredPortfolio(data: PortfolioData): void {
   try {
     data.updatedAt = new Date().toISOString();
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    savePortfolioToIDB(data);
+    createPortfolioSnapshot(data);
   } catch (err) {
     console.error('Error saving localStorage:', err);
+  }
+}
+
+// IndexedDB ile çift yönlü güvenli senkronizasyon ve otomatik göç (migration)
+export async function syncStorageWithIndexedDB(): Promise<{
+  portfolio: PortfolioData | null;
+  watchlist: WatchItem[] | null;
+  notes: NotesMap | null;
+}> {
+  try {
+    const idbPortfolio = await getPortfolioFromIDB();
+    const idbWatchlist = await getWatchlistFromIDB();
+    const idbNotes = await getNotesFromIDB();
+
+    let syncedPortfolio = idbPortfolio;
+    if (idbPortfolio && idbPortfolio.transactions) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(idbPortfolio));
+    } else {
+      const local = getStoredPortfolio();
+      await savePortfolioToIDB(local);
+      syncedPortfolio = local;
+    }
+
+    let syncedWatchlist = idbWatchlist;
+    if (idbWatchlist && Array.isArray(idbWatchlist)) {
+      localStorage.setItem(WATCHLIST_KEY, JSON.stringify(idbWatchlist));
+    } else {
+      const localW = getStoredWatchlist();
+      await saveWatchlistToIDB(localW);
+      syncedWatchlist = localW;
+    }
+
+    let syncedNotes = idbNotes;
+    if (idbNotes && typeof idbNotes === 'object') {
+      localStorage.setItem(NOTES_KEY, JSON.stringify(idbNotes));
+    } else {
+      const localN = getStoredNotes();
+      await saveNotesToIDB(localN);
+      syncedNotes = localN;
+    }
+
+    return {
+      portfolio: syncedPortfolio,
+      watchlist: syncedWatchlist,
+      notes: syncedNotes,
+    };
+  } catch (e) {
+    console.warn('syncStorageWithIndexedDB error:', e);
+    return { portfolio: null, watchlist: null, notes: null };
   }
 }
 
@@ -201,9 +263,9 @@ export function calculatePositions(
       const unrealizedPnL = currentValue - totalCostBasis;
       const unrealizedPnLPercent = totalCostBasis > 0 ? (unrealizedPnL / totalCostBasis) * 100 : 0;
 
-      // Daily change amount: currentPrice * (changePercent / 100) * shares approx
+      // Daily change amount: based on yesterday's close from changePct
       const changePct = stock?.change || 0;
-      const prevClose = stock?.open || (currentPrice / (1 + changePct / 100));
+      const prevClose = changePct !== 0 ? currentPrice / (1 + changePct / 100) : currentPrice;
       const dailyChangeAmount = (currentPrice - prevClose) * remainingShares;
 
       positions.push({

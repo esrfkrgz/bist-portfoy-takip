@@ -382,6 +382,24 @@ async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Prom
   return out;
 }
 
+// Saf analiz: dışarıdan verilen mumlardan dönüş taraması sonucu üretir.
+// Makro varlıklar (altın/gümüş/döviz) de aynı moturu kullanır.
+export function analyzeReversalCandles(symbol: string, candles: HistoryCandle[]): ReversalResult | null {
+  if (candles.length < 215) return null; // SMA200 + pay bırakır
+  return analyzeOne(symbol, candles);
+}
+
+// Tek hisse için dönüş taraması (hisse detay sekmesi ve birleşik tarama için)
+export async function getReversal(symbol: string): Promise<ReversalResult | null> {
+  try {
+    const h = await getHistory(symbol);
+    if (!h || h.candles.length < 215) return null;
+    return analyzeOne(symbol, h.candles);
+  } catch {
+    return null;
+  }
+}
+
 export async function scanReversals(
   symbols: string[],
   opts: { direction?: ReversalDirection; minScore?: number; concurrency?: number } = {}

@@ -54,6 +54,62 @@ export interface HistoryResponse {
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
+// ---- Yahoo Finance Hız Sınırı (Rate Limit) Yönetimi & Çoklu Sunucu Failover ----
+const YAHOO_HOSTS = ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com'];
+let yahooHostIndex = 0;
+let lastRequestTime = 0;
+const MIN_REQUEST_INTERVAL_MS = 35; // İstekler arasına en az 35ms koyarak ardışık 429'u önler
+
+async function throttledFetch(endpointPath: string, retries = 3): Promise<any | null> {
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const now = Date.now();
+    const elapsed = now - lastRequestTime;
+    if (elapsed < MIN_REQUEST_INTERVAL_MS) {
+      await new Promise((r) => setTimeout(r, MIN_REQUEST_INTERVAL_MS - elapsed));
+    }
+    lastRequestTime = Date.now();
+
+    const host = YAHOO_HOSTS[yahooHostIndex % YAHOO_HOSTS.length];
+    const url = `${host}${endpointPath}`;
+
+    try {
+      const res = await fetch(url, {
+        headers: {
+          'User-Agent': UA,
+          'Accept': 'application/json',
+        },
+      });
+
+      if (res.status === 429 || res.status === 503) {
+        // Rate limited ya da sunucu meşgul -> diğer host'a geç ve üssel bekle
+        yahooHostIndex++;
+        if (attempt < retries) {
+          const delay = Math.min(3000, 300 * Math.pow(2, attempt) + Math.random() * 200);
+          await new Promise((r) => setTimeout(r, delay));
+          continue;
+        }
+        return null;
+      }
+
+      if (!res.ok) {
+        return null;
+      }
+
+      const json = await res.json();
+      return json;
+    } catch (err) {
+      if (attempt < retries) {
+        yahooHostIndex++;
+        const delay = 300 * Math.pow(2, attempt) + Math.random() * 200;
+        await new Promise((r) => setTimeout(r, delay));
+        continue;
+      }
+      return null;
+    }
+  }
+  return null;
+}
+
 interface RawSeries {
   t: number[];
   c: number[];
@@ -61,12 +117,8 @@ interface RawSeries {
 }
 
 async function fetchYahooSeries(yahooSymbol: string, range = '2y'): Promise<RawSeries | null> {
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
-    yahooSymbol
-  )}?range=${range}&interval=1d&events=div`;
-  const res = await fetch(url, { headers: { 'User-Agent': UA } });
-  if (!res.ok) return null;
-  const json: any = await res.json();
+  const path = `/v8/finance/chart/${encodeURIComponent(yahooSymbol)}?range=${range}&interval=1d&events=div`;
+  const json: any = await throttledFetch(path);
   const result = json?.chart?.result?.[0];
   if (!result) return null;
   const ts: number[] = result.timestamp || [];
@@ -88,12 +140,8 @@ async function fetchYahooSeries(yahooSymbol: string, range = '2y'): Promise<RawS
 }
 
 export async function fetchYahooCandles(yahooSymbol: string, range = '2y'): Promise<HistoryCandle[] | null> {
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
-    yahooSymbol
-  )}?range=${range}&interval=1d`;
-  const res = await fetch(url, { headers: { 'User-Agent': UA } });
-  if (!res.ok) return null;
-  const json: any = await res.json();
+  const path = `/v8/finance/chart/${encodeURIComponent(yahooSymbol)}?range=${range}&interval=1d`;
+  const json: any = await throttledFetch(path);
   const result = json?.chart?.result?.[0];
   if (!result) return null;
   const ts: number[] = result.timestamp || [];
@@ -303,18 +351,13 @@ async function getBenchSeries(): Promise<RawSeries | null> {
 
 const last = <T>(a: (T | null)[]): T | null => (a.length ? a[a.length - 1] : null);
 
-export async function getHistory(symbol: string): Promise<HistoryResponse | null> {
-  const key = symbol.toUpperCase();
-  const now = Date.now();
-  const hit = cache.get(key);
-  if (hit && now - hit.ts < CACHE_TTL_MS) return hit.data;
-
-  const [candles, bench] = await Promise.all([
-    fetchYahooCandles(`${key}.IS`, '2y'),
-    getBenchSeries(),
-  ]);
-  if (!candles) return null;
-
+// Çekirdek hesap: mumlardan indikatör + getiri setini kurar (BIST ve makro ortak kullanır)
+function buildHistoryResponse(
+  symbol: string,
+  currency: string,
+  candles: HistoryCandle[],
+  bench: RawSeries | null
+): HistoryResponse {
   const closes = candles.map((c) => c.c);
   const vols = candles.map((c) => c.v);
 
@@ -367,9 +410,9 @@ export async function getHistory(symbol: string): Promise<HistoryResponse | null
       ? benchReturnOnDate(bench, ytdS.startTime, lastBenchClose)
       : null;
 
-  const data: HistoryResponse = {
-    symbol: key,
-    currency: 'TRY',
+  return {
+    symbol,
+    currency,
     lastClose,
     lastTime: candles[candles.length - 1].t,
     count: candles.length,
@@ -404,7 +447,52 @@ export async function getHistory(symbol: string): Promise<HistoryResponse | null
       y1: mk(252),
     },
   };
+}
 
+export async function getHistory(symbol: string): Promise<HistoryResponse | null> {
+  const key = symbol.toUpperCase();
+  const now = Date.now();
+  const hit = cache.get(key);
+  if (hit && now - hit.ts < CACHE_TTL_MS) return hit.data;
+
+  const [candles, bench] = await Promise.all([
+    fetchYahooCandles(`${key}.IS`, '2y'),
+    getBenchSeries(),
+  ]);
+  if (!candles) {
+    if (hit && hit.data) return hit.data; // Geçici 429 veya bağlantı hatasında eski önbellekten döndür
+    return null;
+  }
+
+  const data = buildHistoryResponse(key, 'TRY', candles, bench);
   cache.set(key, { ts: now, data });
+  return data;
+}
+
+// Makro varlıklar (altın, gümüş, döviz, kripto) — Yahoo sembolü doğrudan verilir,
+// ".IS" takılmasın ve kıyas XU100 olmasın.
+const macroCache = new Map<string, { ts: number; data: HistoryResponse | null }>();
+
+export async function getMacroHistory(
+  yahooSymbol: string,
+  opts: { currency?: string; bench?: string } = {}
+): Promise<HistoryResponse | null> {
+  const key = yahooSymbol.toUpperCase();
+  const now = Date.now();
+  const hit = macroCache.get(key);
+  if (hit && now - hit.ts < CACHE_TTL_MS) return hit.data;
+
+  const [candles, bench] = await Promise.all([
+    fetchYahooCandles(key, '2y'),
+    opts.bench ? fetchYahooSeries(opts.bench, '2y') : Promise.resolve(null),
+  ]);
+  if (!candles) {
+    if (hit && hit.data) return hit.data; // Geçici 429 veya bağlantı hatasında eski önbellekten döndür
+    macroCache.set(key, { ts: now, data: null });
+    return null;
+  }
+
+  const data = buildHistoryResponse(key, opts.currency || 'USD', candles, bench);
+  macroCache.set(key, { ts: now, data });
   return data;
 }

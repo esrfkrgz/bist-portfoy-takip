@@ -8,12 +8,17 @@ import { scanNewsForStock } from './server/stockNewsScanner.js';
 import { getHistory } from './server/marketHistory.js';
 import { getStockAnalysis } from './server/stockAnalysis.js';
 import { scanReversals } from './server/reversalScan.js';
+import { scanTdSequential, getTdSequential } from './server/tdSequential.js';
+import { runCombinedScan, getScanStatus } from './server/scanHub.js';
+import { scanMacroAssets, MACRO_ASSETS, CATEGORY_LABEL } from './server/macroAssets.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __filename = typeof import.meta !== 'undefined' && import.meta.url
+  ? fileURLToPath(import.meta.url)
+  : (process.argv[1] ? path.resolve(process.argv[1]) : '');
+const __dirname = path.dirname(__filename || process.cwd());
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3888;
 
 app.use(express.json());
 
@@ -226,7 +231,7 @@ async function fetchBistStocksFromTradingView() {
 
 // API Routes
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', time: new Date().toISOString() });
+  res.json({ app: 'bist-portfoy', status: 'ok', time: new Date().toISOString() });
 });
 
 // Get all BIST stocks with TradingView data
@@ -439,6 +444,160 @@ app.get('/api/reversals', async (req, res) => {
   }
 });
 
+// TD Sequential (DeMark) taraması: Price Flip → Setup 9 → Countdown 13.
+// ?direction=bull|bear|both &limit=N (likiditeye göre ilk N) &minScore=N &phases=a,b
+app.get('/api/td-sequential', async (req, res) => {
+  try {
+    const dq = req.query.direction as string;
+    const direction = dq === 'bull' || dq === 'bear' ? dq : 'both';
+    const limit = Math.max(10, Math.min(649, Number(req.query.limit) || 200));
+    const minScore = Math.max(1, Math.min(30, Number(req.query.minScore) ?? 4));
+    const phases = String(req.query.phases || '')
+      .split(',')
+      .map((x) => x.trim())
+      .filter(Boolean);
+
+    if (!stockCache || Date.now() - stockCache.timestamp >= CACHE_TTL_MS * 5) {
+      try {
+        const stocks = await fetchBistStocksFromTradingView();
+        stockCache = { timestamp: Date.now(), stocks };
+      } catch {
+        /* mevcut önbellekle devam */
+      }
+    }
+    if (!stockCache) return res.status(500).json({ success: false, error: 'Hisse verisi yok' });
+
+    const universe = stockCache.stocks.slice(0, limit).map((s: any) => s.symbol);
+    const scan = await scanTdSequential(universe, { direction, minScore, phases });
+    const map: Record<string, any> = {};
+    stockCache.stocks.forEach((s: any) => {
+      map[s.symbol] = s;
+    });
+    const enriched = scan.results.map((r) => {
+      const s = map[r.symbol] || {};
+      return {
+        ...r,
+        change: s.change ?? null,
+        sector: s.sector ?? null,
+        valueTraded: s.valueTraded ?? null,
+        peRatio: s.peRatio ?? null,
+        pbRatio: s.pbRatio ?? null,
+      };
+    });
+    res.json({ success: true, direction, minScore, phases, universe: universe.length, ...scan, results: enriched });
+  } catch (err: any) {
+    console.error('Error in /api/td-sequential:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Tek hisse TD Sequential durumu (hisse detay sekmesi için)
+app.get('/api/td-sequential/:symbol', async (req, res) => {
+  try {
+    const symbol = String(req.params.symbol || '').toUpperCase();
+    if (!symbol) return res.status(400).json({ success: false, error: 'Sembol gerekli' });
+    const result = await getTdSequential(symbol);
+    if (!result) return res.status(404).json({ success: false, error: 'Yeterli veri yok' });
+    res.json({ success: true, data: result });
+  } catch (err: any) {
+    console.error('Error in /api/td-sequential/:symbol:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Taramalar Merkezi: Dönüş Taraması + TD Sequential birlikte, ortak hisseler
+// te-yit/çelişki analiziyle. ?limit=N (likiditeye göre ilk N)
+app.get('/api/scan-hub', async (req, res) => {
+  try {
+    const limit = Math.max(10, Math.min(649, Number(req.query.limit) || 649));
+    const minScore = Math.max(0, Math.min(40, Number(req.query.minScore) || 0));
+
+    if (!stockCache || Date.now() - stockCache.timestamp >= CACHE_TTL_MS * 5) {
+      try {
+        const stocks = await fetchBistStocksFromTradingView();
+        stockCache = { timestamp: Date.now(), stocks };
+      } catch {
+        /* mevcut önbellekle devam */
+      }
+    }
+    if (!stockCache) return res.status(500).json({ success: false, error: 'Hisse verisi yok' });
+
+    const universe = stockCache.stocks.slice(0, limit).map((s: any) => s.symbol);
+    const hub = await runCombinedScan(universe);
+    const map: Record<string, any> = {};
+    stockCache.stocks.forEach((s: any) => {
+      map[s.symbol] = s;
+    });
+
+    const rows = hub.rows
+      .filter((r) => r.combinedScore >= minScore)
+      .map((r) => {
+        const s = map[r.symbol] || {};
+        return {
+          ...r,
+          change: s.change ?? null,
+          sector: s.sector ?? null,
+          valueTraded: s.valueTraded ?? null,
+          peRatio: s.peRatio ?? null,
+          pbRatio: s.pbRatio ?? null,
+        };
+      });
+
+    // Sadece tek taramada çıkanlar (özet için, detay tabloda gerekmiyor)
+    const revOnly = hub.revOnly.slice(0, 60);
+    const tdOnly = hub.tdOnly.slice(0, 60);
+
+    res.json({ success: true, limit, minScore, rows, summary: hub.summary, revOnly, tdOnly });
+  } catch (err: any) {
+    console.error('Error in /api/scan-hub:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Tek hisse için iki taramanın ortak durumu
+app.get('/api/scan-status/:symbol', async (req, res) => {
+  try {
+    const symbol = String(req.params.symbol || '').toUpperCase();
+    if (!symbol) return res.status(400).json({ success: false, error: 'Sembol gerekli' });
+    const status = await getScanStatus(symbol);
+    res.json({ success: true, ...status });
+  } catch (err: any) {
+    console.error('Error in /api/scan-status/:symbol:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Makro varlıklar (altın, gümüş, döviz, emtia, kripto) — aynı iki tarama motoru
+// ?keys=XAUUSD,XAGUSD (boş = hepsi)
+app.get('/api/macro-assets', async (req, res) => {
+  try {
+    const keys = String(req.query.keys || '')
+      .split(',')
+      .map((x) => x.trim().toUpperCase())
+      .filter(Boolean);
+    const scan = await scanMacroAssets(keys.length ? keys : undefined);
+    res.json({
+      success: true,
+      catalog: MACRO_ASSETS.map((a) => ({
+        key: a.key,
+        yahoo: a.yahoo,
+        name: a.name,
+        short: a.short,
+        category: a.category,
+        unit: a.unit,
+        decimals: a.decimals,
+      })),
+      categoryLabels: CATEGORY_LABEL,
+      rows: scan.rows,
+      ms: scan.ms,
+      cached: scan.cached,
+    });
+  } catch (err: any) {
+    console.error('Error in /api/macro-assets:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // İzleme performansı: her hissenin eklenme tarihindeki fiyata göre getirisi.
 // Eklenme fiyatı = eklenme anından önceki son kapanış (Yahoo geçmişi, önbellekli).
 app.post('/api/watch-performance', async (req, res) => {
@@ -512,7 +671,8 @@ app.get('/api/news', async (req, res) => {
 
 // Vite middleware & SPA setup
 async function startServer() {
-  if (process.env.NODE_ENV !== 'production') {
+  const isProd = process.env.NODE_ENV === 'production' || __dirname.includes('dist');
+  if (!isProd) {
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',

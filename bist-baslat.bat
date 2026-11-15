@@ -1,13 +1,22 @@
 @echo off
 REM BIST Portfoy Takip - cift tikla calistir.
-REM Ilk calistirmada paketleri kurar, .env olusturur, sunucuyu baslatir, tarayiciyi acar.
+REM Diger programlarla cakismayan ozel port (3888) kullanir.
 setlocal enabledelayedexpansion
+chcp 65001 >nul
 cd /d "%~dp0"
-set PORT=3000
+set PORT=3888
 
-REM Zaten calisiyorsa sadece tarayiciyi ac
-curl -s -f -o nul http://localhost:%PORT%/api/health >nul 2>&1
-if !errorlevel! equ 0 goto :browser
+echo ===================================================
+echo           BIST PORTFOY TAKIP BASLATICI
+echo ===================================================
+echo.
+
+REM Zaten calisiyorsa ve gercekten BIST uygulamasiysa sadece tarayiciyi ac
+curl -s http://localhost:%PORT%/api/health 2>nul | findstr /i "bist-portfoy" >nul 2>&1
+if !errorlevel! equ 0 (
+  echo [OK] BIST Portfoy Takip zaten calisiyor. Tarayici aciliyor...
+  goto :browser
+)
 
 REM Bagimliliklar eksikse kur
 if not exist "node_modules" (
@@ -31,24 +40,32 @@ if not exist ".env" (
 )
 
 REM Sunucuyu ayri (kucultulmus) pencerede baslat
-echo [3/3] Sunucu baslatiliyor...
-start "BIST Portfoy Takip" /min cmd /c "npx.cmd tsx server.ts"
+echo [3/3] Sunucu baslatiliyor (Port: %PORT%)...
+start "BIST Portfoy Takip" /min cmd /c "set PORT=%PORT%&& npx.cmd tsx server.ts"
 
 REM Acilmasini bekle (en fazla ~40 sn)
+echo Sunucunun hazir olmasi bekleniyor...
 for /L %%i in (1,1,40) do (
-  curl -s -f -o nul http://localhost:%PORT%/api/health >nul 2>&1
+  curl -s http://localhost:%PORT%/api/health 2>nul | findstr /i "bist-portfoy" >nul 2>&1
   if !errorlevel! equ 0 goto :browser
-  timeout /t 1 /nobreak >nul
+  ping 127.0.0.1 -n 2 >nul
 )
-echo Sunucu acilamadi. "BIST Portfoy Takip" penceresindeki hataya bakin.
+
+echo.
+echo Sunucu acilamadi. Gorev cubugundaki "BIST Portfoy Takip" penceresindeki hataya bakin.
 pause
 exit /b 1
 
 :browser
 if not defined SKIP_BROWSER (
-  start "" http://localhost:%PORT%/
+  start "" "http://localhost:%PORT%/"
 )
 echo.
-echo BIST Portfoy Takip calisiyor: http://localhost:%PORT%/
-echo Kapatmak icin gorev cubugundaki "BIST Portfoy Takip" penceresini kapatmaniz yeterli.
+echo ===================================================
+echo [BASARILI] BIST Portfoy Takip calisiyor:
+echo   http://localhost:%PORT%/
+echo ===================================================
+echo Kapatmak icin gorev cubugundaki "BIST Portfoy Takip" penceresini kapatabilirsiniz.
+echo.
+ping 127.0.0.1 -n 4 >nul
 endlocal

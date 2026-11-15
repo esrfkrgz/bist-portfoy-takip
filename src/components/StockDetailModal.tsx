@@ -19,9 +19,12 @@ import {
   ChevronRight,
   Sparkles,
   AlertCircle,
-  Radio
+  Radio,
+  Edit3,
+  Trash2,
+  Check
 } from 'lucide-react';
-import { BistStock, PortfolioPosition, NewsItem, EconomyNewsItem, StockHistory } from '../types';
+import { BistStock, PortfolioPosition, NewsItem, EconomyNewsItem, StockHistory, Transaction } from '../types';
 import {
   formatCurrency,
   formatPrice,
@@ -34,6 +37,7 @@ import { TradingViewTechnicalWidget } from './TradingViewWidget';
 import { StockNewsScanner } from './StockNewsScanner';
 import { PriceChart } from './PriceChart';
 import { AiAnalysisTab } from './AiAnalysisTab';
+import { ScanStatusPanel } from './ScanStatusPanel';
 
 interface StockDetailModalProps {
   stock: BistStock | null;
@@ -47,6 +51,8 @@ interface StockDetailModalProps {
   note?: string;
   noteUpdatedAt?: string;
   onSaveNote?: (symbol: string, text: string) => void;
+  onEditTransaction?: (tx: Transaction) => void;
+  onDeleteTransaction?: (txId: string) => void;
 }
 
 // Tek değer hücresi (temel/teknik sekmelerde ortak)
@@ -87,6 +93,8 @@ export const StockDetailModal: React.FC<StockDetailModalProps> = ({
   note,
   noteUpdatedAt,
   onSaveNote,
+  onEditTransaction,
+  onDeleteTransaction,
 }) => {
   const [activeTab, setActiveTab] = useState<'technical' | 'aianalysis' | 'fundamental' | 'scan' | 'impact' | 'news' | 'notes' | 'transactions'>('technical');
   const [news, setNews] = useState<NewsItem[]>([]);
@@ -96,6 +104,55 @@ export const StockDetailModal: React.FC<StockDetailModalProps> = ({
   const [history, setHistory] = useState<StockHistory | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [noteDraft, setNoteDraft] = useState(note || '');
+
+  // Tekil işlem düzenleme durumu
+  const [editingTxId, setEditingTxId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState<{
+    type: 'BUY' | 'SELL';
+    shares: string;
+    price: string;
+    date: string;
+    note: string;
+  }>({
+    type: 'BUY',
+    shares: '0',
+    price: '0',
+    date: '',
+    note: '',
+  });
+
+  const startEditTx = (tx: Transaction) => {
+    setEditingTxId(tx.id);
+    setEditForm({
+      type: tx.type,
+      shares: String(tx.shares),
+      price: String(tx.price),
+      date: tx.date,
+      note: tx.note || '',
+    });
+  };
+
+  const handleSaveEditTx = (txId: string) => {
+    const s = parseFloat(editForm.shares);
+    const p = parseFloat(editForm.price.replace(',', '.'));
+    if (!s || s <= 0 || !p || p <= 0) {
+      alert('Lütfen geçerli lot ve fiyat giriniz.');
+      return;
+    }
+
+    onEditTransaction?.({
+      id: txId,
+      symbol: stock?.symbol || '',
+      type: editForm.type,
+      shares: s,
+      price: p,
+      totalAmount: s * p,
+      date: editForm.date || new Date().toISOString().split('T')[0],
+      note: editForm.note.trim() || undefined,
+      createdAt: Date.now(),
+    });
+    setEditingTxId(null);
+  };
   useEffect(() => {
     if (!isOpen || !stock) return;
 
@@ -433,6 +490,9 @@ export const StockDetailModal: React.FC<StockDetailModalProps> = ({
           {/* TAB 1: Technical Analysis Widget */}
           {activeTab === 'technical' && (
             <div className="space-y-4">
+              {/* Tarama durumu: Dönüş Taraması + TD Sequential + ortak değerlendirme */}
+              <ScanStatusPanel symbol={stock.symbol} />
+
               {/* Fiyat grafiği + dönem getirileri (Yahoo Finance, ücretsiz) */}
               <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800">
                 <h4 className="text-sm font-bold text-white mb-1">
@@ -904,35 +964,169 @@ export const StockDetailModal: React.FC<StockDetailModalProps> = ({
           {/* TAB 4: User's Transactions */}
           {activeTab === 'transactions' && position && (
             <div className="space-y-3">
-              <h4 className="text-sm font-bold text-white mb-2">
-                Bu Hissedeki Alış / Satış İşlemleriniz
-              </h4>
+              <div className="flex items-center justify-between mb-2">
+                <h4 className="text-sm font-bold text-white">
+                  Bu Hissedeki Alış / Satış İşlemleriniz ({position.transactions.length})
+                </h4>
+                <span className="text-[11px] text-slate-400">
+                  Her işlemi tekil olarak düzenleyebilir veya silebilirsiniz
+                </span>
+              </div>
               <div className="divide-y divide-slate-800 rounded-xl bg-slate-950/60 border border-slate-800 overflow-hidden">
                 {position.transactions.map((tx) => (
-                  <div key={tx.id} className="p-3.5 flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-3">
-                      <span
-                        className={`font-semibold px-2 py-0.5 rounded ${
-                          tx.type === 'BUY'
-                            ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                            : 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
-                        }`}
-                      >
-                        {tx.type === 'BUY' ? 'ALIŞ' : 'SATIŞ'}
-                      </span>
-                      <div>
-                        <div className="text-white font-medium">
-                          {tx.shares.toLocaleString('tr-TR')} Lot × ₺{formatPrice(tx.price)}
+                  <div key={tx.id} className="p-3.5 transition-colors hover:bg-slate-900/40">
+                    {editingTxId === tx.id ? (
+                      /* Inline Edit Form */
+                      <div className="space-y-3 bg-slate-900/80 p-3 rounded-lg border border-emerald-500/30">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-emerald-400">İşlemi Düzenle</span>
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setEditForm((f) => ({ ...f, type: 'BUY' }))}
+                              className={`px-2.5 py-1 text-xs font-semibold rounded ${
+                                editForm.type === 'BUY'
+                                  ? 'bg-emerald-500 text-white'
+                                  : 'bg-slate-800 text-slate-400'
+                              }`}
+                            >
+                              Alış
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditForm((f) => ({ ...f, type: 'SELL' }))}
+                              className={`px-2.5 py-1 text-xs font-semibold rounded ${
+                                editForm.type === 'SELL'
+                                  ? 'bg-rose-500 text-white'
+                                  : 'bg-slate-800 text-slate-400'
+                              }`}
+                            >
+                              Satış
+                            </button>
+                          </div>
                         </div>
-                        {tx.note && <div className="text-slate-500 text-[11px]">{tx.note}</div>}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                          <div>
+                            <label className="text-[10px] text-slate-400 block mb-1">Lot Adedi</label>
+                            <input
+                              type="number"
+                              min="1"
+                              step="any"
+                              value={editForm.shares}
+                              onChange={(e) => setEditForm({ ...editForm, shares: e.target.value })}
+                              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white font-mono focus:border-emerald-500 focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-slate-400 block mb-1">Fiyat (₺)</label>
+                            <input
+                              type="text"
+                              value={editForm.price}
+                              onChange={(e) => setEditForm({ ...editForm, price: e.target.value })}
+                              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white font-mono focus:border-emerald-500 focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-slate-400 block mb-1">İşlem Tarihi</label>
+                            <input
+                              type="date"
+                              value={editForm.date}
+                              onChange={(e) => setEditForm({ ...editForm, date: e.target.value })}
+                              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:border-emerald-500 focus:outline-none"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="text-[10px] text-slate-400 block mb-1">İşlem Notu (Opsiyonel)</label>
+                          <input
+                            type="text"
+                            placeholder="Örn: Kademeli alım"
+                            value={editForm.note}
+                            onChange={(e) => setEditForm({ ...editForm, note: e.target.value })}
+                            className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white text-xs focus:border-emerald-500 focus:outline-none"
+                          />
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setEditingTxId(null)}
+                            className="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium"
+                          >
+                            İptal
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSaveEditTx(tx.id)}
+                            className="px-3.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            Güncelle
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                    <div className="text-right">
-                      <div className="font-mono font-bold text-white">
-                        ₺{formatPrice(tx.shares * tx.price)}
+                    ) : (
+                      /* Normal Display */
+                      <div className="flex items-center justify-between text-xs">
+                        <div className="flex items-center gap-3">
+                          <span
+                            className={`font-semibold px-2 py-0.5 rounded text-[11px] ${
+                              tx.type === 'BUY'
+                                ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                                : 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
+                            }`}
+                          >
+                            {tx.type === 'BUY' ? 'ALIŞ' : 'SATIŞ'}
+                          </span>
+                          <div>
+                            <div className="text-white font-medium">
+                              {tx.shares.toLocaleString('tr-TR')} Lot × ₺{formatPrice(tx.price)}
+                            </div>
+                            {tx.note && <div className="text-slate-500 text-[11px]">{tx.note}</div>}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-4">
+                          <div className="text-right">
+                            <div className="font-mono font-bold text-white">
+                              ₺{formatPrice(tx.shares * tx.price)}
+                            </div>
+                            <div className="text-slate-500 text-[11px]">{formatDate(tx.date)}</div>
+                          </div>
+
+                          <div className="flex items-center gap-1 pl-2 border-l border-slate-800">
+                            <button
+                              type="button"
+                              onClick={() => startEditTx(tx)}
+                              title="İşlemi Düzenle"
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-400 hover:bg-slate-800 transition-colors"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (
+                                  window.confirm(
+                                    `${tx.symbol} hissesindeki ${tx.shares} lotluk ${
+                                      tx.type === 'BUY' ? 'alış' : 'satış'
+                                    } işlemini silmek istediğinize emin misiniz?\nİşleme ait tutar nakit bakiyenizle otomatik dengelenecektir.`
+                                  )
+                                ) {
+                                  onDeleteTransaction?.(tx.id);
+                                }
+                              }}
+                              title="İşlemi Sil"
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
                       </div>
-                      <div className="text-slate-500">{formatDate(tx.date)}</div>
-                    </div>
+                    )}
                   </div>
                 ))}
               </div>

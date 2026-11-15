@@ -8,7 +8,8 @@ import {
   Download,
   TrendingUp,
   Activity,
-  Repeat
+  Radar,
+  Coins
 } from 'lucide-react';
 import { formatDateTime } from '../utils/formatters';
 
@@ -18,9 +19,11 @@ interface HeaderProps {
   onRefresh: () => void;
   onOpenAddModal: () => void;
   onOpenScreener: () => void;
-  onOpenReversal: () => void;
-  onOpenCashModal: () => void;
-  onOpenNewsModal: () => void;
+  onOpenScans: () => void;
+  isScansActive: boolean;
+  onOpenMacro: () => void;
+  isMacroActive: boolean;
+  onOpenCashModal: () => void;  onOpenNewsModal: () => void;
   onOpenBackupModal: () => void;
   totalStocksCount: number;
 }
@@ -31,7 +34,10 @@ export const Header: React.FC<HeaderProps> = ({
   onRefresh,
   onOpenAddModal,
   onOpenScreener,
-  onOpenReversal,
+  onOpenScans,
+  isScansActive,
+  onOpenMacro,
+  isMacroActive,
   onOpenCashModal,
   onOpenNewsModal,
   onOpenBackupModal,
@@ -112,14 +118,38 @@ export const Header: React.FC<HeaderProps> = ({
             <span>Tüm BIST Hisseleri</span>
           </button>
 
-          {/* Reversal Scanner Button */}
+          {/* Taramalar Sekmesi (Dönüş + TD Sequential + ortak değerlendirme) — tekrar tıklayınca portföye döner */}
           <button
-            onClick={onOpenReversal}
-            title="RSI uyumsuzluğu, MACD, Supertrend, EMA, hacim ve yapı kırılımına göre dönüş sinyali tarar"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800/90 border border-amber-500/30 text-xs font-medium text-amber-300 hover:text-amber-200 transition-all"
+            onClick={onOpenScans}
+            title={
+              isScansActive
+                ? 'Taramalar açık — tekrar tıklayarak portföy ekranına dönün'
+                : 'Dönüş Taraması ve TD Sequential taramalarını tek yerde toplar, ortak hisselerin değerlendirmesini gösterir'
+            }
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              isScansActive
+                ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/25'
+                : 'bg-slate-900/90 hover:bg-slate-800/90 border border-slate-800 text-slate-300 hover:text-white'
+            }`}
           >
-            <Repeat className="w-3.5 h-3.5" />
-            <span>Dönüş Taraması</span>
+            <Radar className="w-3.5 h-3.5" />
+            <span>Taramalar</span>
+            {isScansActive && <span className="hidden sm:inline font-normal opacity-70">· kapat</span>}
+          </button>
+
+          {/* Makro Varlıklar Sekmesi (altın, gümüş, döviz + aynı iki tarama) */}
+          <button
+            onClick={onOpenMacro}
+            title="Altın, gümüş, döviz, emtia ve kripto için fiyat grafiği + Dönüş Taraması + TD Sequential"
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              isMacroActive
+                ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/25'
+                : 'bg-slate-900/90 hover:bg-slate-800/90 border border-slate-800 text-slate-300 hover:text-white'
+            }`}
+          >
+            <Coins className="w-3.5 h-3.5" />
+            <span>Makro</span>
+            {isMacroActive && <span className="hidden sm:inline font-normal opacity-70">· kapat</span>}
           </button>
 
           {/* News Button */}
