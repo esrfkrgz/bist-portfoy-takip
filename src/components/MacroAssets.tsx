@@ -186,6 +186,12 @@ export const MacroAssets: React.FC<MacroAssetsProps> = ({ onBack }) => {
   const [catLabels, setCatLabels] = useState<Record<string, string>>({});
   const [selected, setSelected] = useState<string>('GC');
   const [error, setError] = useState('');
+  const [tradeType, setTradeType] = useState('BUY');
+  const [tradeAmount, setTradeAmount] = useState('');
+  const [tradeNote, setTradeNote] = useState('');
+  const [tradeMsg, setTradeMsg] = useState('');
+  const [tradeDate, setTradeDate] = useState(new Date().toISOString().slice(0, 10));
+  const [tradePrice, setTradePrice] = useState('');
 
   const load = async () => {
     setLoading(true);
@@ -211,7 +217,45 @@ export const MacroAssets: React.FC<MacroAssetsProps> = ({ onBack }) => {
     load();
   }, []);
 
+  const submitMacroTrade = () => {
+    if (!active || !tradeAmount) return;
+    const amt = Number(tradeAmount);
+    if (!isFinite(amt) || amt <= 0) {
+      setTradeMsg('Gecerli bir miktar girin');
+      return;
+    }
+    const price = Number(tradePrice) > 0 ? Number(tradePrice) : active.lastClose;
+    if (!price) {
+      setTradeMsg('Fiyat verisi yok');
+      return;
+    }
+    const units = amt / price;
+    const key = 'bist-macro-positions';
+    const existing = JSON.parse(localStorage.getItem(key) || '[]');
+    existing.push({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      key: active.key,
+      name: active.name,
+      short: active.short,
+      type: tradeType,
+      amount: amt,
+      units,
+      price,
+      currency: active.unit,
+      date: new Date(tradeDate + 'T12:00:00').toISOString(),
+      note: tradeNote,
+    });
+    localStorage.setItem(key, JSON.stringify(existing));
+    setTradeMsg(`${tradeType === 'BUY' ? 'Alim' : 'Satim'} kaydedildi: ${units.toFixed(6)} birim @ ${price}`);
+    setTradeAmount('');
+    setTradeNote('');
+    setTimeout(() => setTradeMsg(''), 4000);
+  };
+
   const active = useMemo(() => rows.find((r) => r.key === selected) || null, [rows, selected]);
+  useEffect(() => {
+    if (active) setTradePrice(String(active.lastClose));
+  }, [active?.key, active?.lastClose]);
 
   const byCat = useMemo(() => {
     const m: Record<string, MacroCatalogItem[]> = {};
@@ -556,6 +600,70 @@ export const MacroAssets: React.FC<MacroAssetsProps> = ({ onBack }) => {
                       </span>
                     </span>
                   </div>
+                </div>
+
+                {/* Alim / Satim (tarayicida saklanir) */}
+                <div className="p-4 rounded-2xl bg-slate-900/50 border border-slate-800">
+                  <h4 className="font-bold text-white text-sm mb-3 flex items-center gap-2">
+                    <Wallet className="w-4 h-4 text-emerald-400" />
+                    Alim / Satim (tarayicida saklanir)
+                  </h4>
+                  <div className="flex items-center gap-2 mb-3">
+                    <button
+                      onClick={() => setTradeType('BUY')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${tradeType === 'BUY' ? 'bg-emerald-500 text-slate-950' : 'bg-slate-900 text-slate-400 border border-slate-800'}`}
+                    >
+                      Al
+                    </button>
+                    <button
+                      onClick={() => setTradeType('SELL')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${tradeType === 'SELL' ? 'bg-rose-500 text-slate-950' : 'bg-slate-900 text-slate-400 border border-slate-800'}`}
+                    >
+                      Sat
+                    </button>
+                    <span className="text-[11px] text-slate-500 font-mono ml-auto">
+                      Güncel: {fmt(active.lastClose, active.decimals)} {active.unit}
+                    </span>
+                  </div>
+                  <div className="grid sm:grid-cols-4 gap-2 mb-2">
+                    <input
+                      type="date"
+                      value={tradeDate}
+                      onChange={(e) => setTradeDate(e.target.value)}
+                      className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+                    />
+                    <input
+                      value={tradePrice}
+                      onChange={(e) => setTradePrice(e.target.value)}
+                      placeholder={`Fiyat (${active.unit})`}
+                      className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+                    />
+                    <input
+                      value={tradeAmount}
+                      onChange={(e) => setTradeAmount(e.target.value)}
+                      placeholder={`Miktar (${active.unit})`}
+                      className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+                    />
+                    <input
+                      value={tradeNote}
+                      onChange={(e) => setTradeNote(e.target.value)}
+                      placeholder="Not (opsiyonel)"
+                      className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  <button
+                    onClick={submitMacroTrade}
+                    disabled={!tradeAmount || !active.lastClose}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition-colors disabled:opacity-50"
+                  >
+                    {tradeType === 'BUY' ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
+                    <span>{tradeType === 'BUY' ? 'Alim Kaydet' : 'Satim Kaydet'}</span>
+                  </button>
+                  {tradeMsg && (
+                    <div className="mt-2 text-[11px] text-emerald-300 bg-emerald-950/30 border border-emerald-500/25 rounded-lg px-3 py-2">
+                      {tradeMsg}
+                    </div>
+                  )}
                 </div>
 
                 {/* Kaynak notu */}

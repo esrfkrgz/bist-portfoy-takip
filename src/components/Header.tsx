@@ -9,7 +9,7 @@ import {
   TrendingUp,
   Activity,
   Radar,
-  Coins
+  Coins,
 } from 'lucide-react';
 import { formatDateTime } from '../utils/formatters';
 
@@ -23,6 +23,8 @@ interface HeaderProps {
   isScansActive: boolean;
   onOpenMacro: () => void;
   isMacroActive: boolean;
+  onOpenTeb: () => void;
+  isTebActive: boolean;
   onOpenCashModal: () => void;  onOpenNewsModal: () => void;
   onOpenBackupModal: () => void;
   totalStocksCount: number;
@@ -38,6 +40,8 @@ export const Header: React.FC<HeaderProps> = ({
   isScansActive,
   onOpenMacro,
   isMacroActive,
+  onOpenTeb,
+  isTebActive,
   onOpenCashModal,
   onOpenNewsModal,
   onOpenBackupModal,
@@ -150,6 +154,21 @@ export const Header: React.FC<HeaderProps> = ({
             <Coins className="w-3.5 h-3.5" />
             <span>Makro</span>
             {isMacroActive && <span className="hidden sm:inline font-normal opacity-70">· kapat</span>}
+          </button>
+
+          {/* TEB Fonları Sekmesi */}
+          <button
+            onClick={onOpenTeb}
+            title="TEB Para Piyasası ve yatırım fonları, Marifetli hesap ve vadeli mevduatla karşılaştırmalı"
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              isTebActive
+                ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/25'
+                : 'bg-slate-900/90 hover:bg-slate-800/90 border border-slate-800 text-slate-300 hover:text-white'
+            }`}
+          >
+            <Wallet className="w-3.5 h-3.5" />
+            <span>TEB Fonları</span>
+            {isTebActive && <span className="hidden sm:inline font-normal opacity-70">· kapat</span>}
           </button>
 
           {/* News Button */}

@@ -1,11 +1,11 @@
 import React from 'react';
-import { 
-  TrendingUp, 
-  TrendingDown, 
-  Wallet, 
-  CircleDollarSign, 
-  Coins, 
-  PiggyBank 
+import {
+  TrendingUp,
+  TrendingDown,
+  Wallet,
+  CircleDollarSign,
+  Coins,
+  PiggyBank
 } from 'lucide-react';
 import { PortfolioPosition } from '../types';
 import { formatCurrency, formatPercent } from '../utils/formatters';
@@ -14,24 +14,34 @@ interface PortfolioStatsProps {
   positions: PortfolioPosition[];
   cash: number;
   onOpenCashModal: () => void;
+  extraValue?: number;
+  extraCost?: number;
+  extraDailyChange?: number;
+  extraCount?: number;
 }
 
 export const PortfolioStats: React.FC<PortfolioStatsProps> = ({
   positions,
   cash,
   onOpenCashModal,
+  extraValue = 0,
+  extraCost = 0,
+  extraDailyChange = 0,
+  extraCount = 0,
 }) => {
   const totalStockValue = positions.reduce((sum, p) => sum + p.currentValue, 0);
-  const totalCost = positions.reduce((sum, p) => sum + p.totalCost, 0);
-  const totalUnrealizedPnL = totalStockValue - totalCost;
+  const totalStockCost = positions.reduce((sum, p) => sum + p.totalCost, 0);
+  const totalCost = totalStockCost + extraCost;
+  const totalStockPlusExtra = totalStockValue + extraValue;
+  const totalUnrealizedPnL = totalStockPlusExtra - totalCost;
   const totalPnLPercent = totalCost > 0 ? (totalUnrealizedPnL / totalCost) * 100 : 0;
 
-  const totalDailyChange = positions.reduce((sum, p) => sum + p.dailyChangeAmount, 0);
-  const totalDailyChangePercent = (totalStockValue - totalDailyChange) > 0 
-    ? (totalDailyChange / (totalStockValue - totalDailyChange)) * 100 
+  const totalDailyChange = positions.reduce((sum, p) => sum + p.dailyChangeAmount, 0) + extraDailyChange;
+  const totalDailyChangePercent = (totalStockValue + extraValue - totalDailyChange) > 0
+    ? (totalDailyChange / (totalStockValue + extraValue - totalDailyChange)) * 100
     : 0;
 
-  const totalAssets = totalStockValue + cash;
+  const totalAssets = totalStockValue + extraValue + cash;
   const cashRatio = totalAssets > 0 ? (cash / totalAssets) * 100 : 0;
 
   const isTotalProfit = totalUnrealizedPnL >= 0;
@@ -47,7 +57,6 @@ export const PortfolioStats: React.FC<PortfolioStatsProps> = ({
     (s, p) => s + p.currentValue / (p.stockData!.peRatio as number),
     0
   );
-  // Portföy F/K = toplam değer / toplam kâr payı (sadece F/K'si olan kârlı hisseler)
   const portfolioPE = totalEarnings > 0 ? profitableValue / totalEarnings : null;
   const peCoverage = totalStockValue > 0 ? (profitableValue / totalStockValue) * 100 : 0;
 
@@ -76,20 +85,22 @@ export const PortfolioStats: React.FC<PortfolioStatsProps> = ({
 
   return (
     <div className="space-y-3.5 mb-6">
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-      {/* 1. Toplam Varlık */}
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+      {/* 1. Toplam Portföy (Maliyet) */}
       <div className="rounded-xl bg-slate-900/70 border border-slate-800/90 p-4 relative overflow-hidden backdrop-blur-sm">
         <div className="flex items-center justify-between text-slate-400 mb-1.5">
-          <span className="text-xs font-medium uppercase tracking-wider">Toplam Portföy</span>
+          <span className="text-xs font-medium uppercase tracking-wider">Toplam Portföy (Maliyet)</span>
           <Coins className="w-4 h-4 text-emerald-400" />
         </div>
         <div className="text-2xl font-bold text-white tracking-tight">
-          {formatCurrency(totalAssets)}
+          {formatCurrency(totalCost + cash)}
         </div>
-        <div className="flex items-center gap-2 mt-2 text-xs text-slate-400">
-          <span>Hisse: {formatCurrency(totalStockValue)}</span>
+        <div className="flex items-center gap-2 mt-2 text-xs text-slate-400 flex-wrap">
+          <span>Hisse maliyeti: {formatCurrency(totalStockCost)}</span>
           <span>•</span>
-          <span>{positions.length} Hisse</span>
+          <span>Makro/Fon maliyeti: {formatCurrency(extraCost)}</span>
+          <span>•</span>
+          <span>Nakit: {formatCurrency(cash)}</span>
         </div>
       </div>
 
@@ -111,12 +122,12 @@ export const PortfolioStats: React.FC<PortfolioStatsProps> = ({
             {formatPercent(totalPnLPercent)}
           </span>
           <span className="text-slate-400">
-            (Maliyet: {formatCurrency(totalCost)})
+            (Güncel değer: {formatCurrency(totalStockPlusExtra + cash)})
           </span>
         </div>
       </div>
 
-      {/* 3. Günlük Getiri (TradingView Değişim) */}
+      {/* 3. Günlük Değişim (TradingView Değişim) */}
       <div className="rounded-xl bg-slate-900/70 border border-slate-800/90 p-4 relative overflow-hidden backdrop-blur-sm">
         <div className="flex items-center justify-between text-slate-400 mb-1.5">
           <span className="text-xs font-medium uppercase tracking-wider">Günlük Değişim (Bugün)</span>
@@ -136,35 +147,9 @@ export const PortfolioStats: React.FC<PortfolioStatsProps> = ({
           <span className="text-slate-400">TradingView verisi</span>
         </div>
       </div>
-
-      {/* 4. Nakit Bakiye */}
-      <div className="rounded-xl bg-slate-900/70 border border-slate-800/90 p-4 relative overflow-hidden backdrop-blur-sm">
-        <div className="flex items-center justify-between text-slate-400 mb-1.5">
-          <span className="text-xs font-medium uppercase tracking-wider">Nakit Bakiye</span>
-          <button 
-            onClick={onOpenCashModal} 
-            className="text-xs text-emerald-400 hover:underline hover:text-emerald-300"
-          >
-            Yönet
-          </button>
-        </div>
-        <div className="text-2xl font-bold text-white tracking-tight">
-          {formatCurrency(cash)}
-        </div>
-        <div className="flex items-center justify-between mt-2 text-xs text-slate-400">
-          <span>Portföy Payı: %{cashRatio.toFixed(1)}</span>
-          <button
-            onClick={onOpenCashModal}
-            className="text-slate-400 hover:text-white flex items-center gap-1"
-          >
-            <Wallet className="w-3 h-3" />
-            <span>Nakit Ekle/Çıkar</span>
-          </button>
-        </div>
-      </div>
       </div>
 
-      {/* 5. Portföy Oranları (ağırlıklı) */}
+      {/* 4. Portföy Oranları (ağırlıklı) */}
       {positions.length > 0 && (
         <div className="rounded-xl bg-slate-900/70 border border-slate-800/90 p-4">
           <div className="text-xs font-medium uppercase tracking-wider text-slate-400 mb-3">
@@ -198,7 +183,7 @@ export const PortfolioStats: React.FC<PortfolioStatsProps> = ({
                 {topSector ? topSector[0] : '—'}
               </div>
               <div className={`text-[11px] font-semibold ${topSectorPct >= 50 ? 'text-amber-400' : 'text-slate-500'}`}>
-                %{topSectorPct.toFixed(0)} {topSectorPct >= 50 ? '• Yoğunlaşma riski' : ''}
+                %{topSectorPct.toFixed(0)} {topSectorPct >= 50 ? '⚠ Yoğunlaşma riski' : ''}
               </div>
             </div>
           </div>

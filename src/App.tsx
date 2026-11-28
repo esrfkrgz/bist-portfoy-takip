@@ -25,6 +25,8 @@ import { ReversalScanner } from './components/ReversalScanner';
 import { TdSequentialScanner } from './components/TdSequentialScanner';
 import { ScansHub } from './components/ScansHub';
 import { MacroAssets } from './components/MacroAssets';
+import { TebFunds } from './components/TebFunds';
+import { MacroFundPositions } from './components/MacroFundPositions';
 import { StockDetailModal } from './components/StockDetailModal';
 import { AddTransactionModal } from './components/AddTransactionModal';
 import { BistScreener } from './components/BistScreener';
@@ -61,7 +63,7 @@ export default function App() {
     (symbol: string) => watchlist.some((w) => w.symbol === symbol),
     [watchlist]
   );
-  const [mainTab, setMainTab] = useState<'portfolio' | 'watch' | 'scans' | 'macro'>('portfolio');
+  const [mainTab, setMainTab] = useState<'portfolio' | 'watch' | 'scans' | 'macro' | 'teb'>('portfolio');
 
   // 2c. Hisse notları: PC'de saklanır (sembol -> not)
   const [notes, setNotes] = useState<Record<string, { text: string; updatedAt: string }>>(getStoredNotes);
@@ -76,6 +78,10 @@ export default function App() {
   const [isScreenerOpen, setIsScreenerOpen] = useState(false);
   const [isReversalOpen, setIsReversalOpen] = useState(false);
   const [isTdSequentialOpen, setIsTdSequentialOpen] = useState(false);
+  const [extraValue, setExtraValue] = useState(0);
+  const [extraCost, setExtraCost] = useState(0);
+  const [extraDailyChange, setExtraDailyChange] = useState(0);
+  const [extraCount, setExtraCount] = useState(0);
   const [isCashModalOpen, setIsCashModalOpen] = useState(false);
   const [isNewsModalOpen, setIsNewsModalOpen] = useState(false);
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
@@ -387,6 +393,74 @@ export default function App() {
       .filter((s): s is BistStock => !!s);
   }, [stocksMap]);
 
+  // Makro & fon pozisyonlarının portföy toplamlarına katkısı
+  useEffect(() => {
+    let cancelled = false;
+    const compute = async () => {
+      try {
+        const macroPos = JSON.parse(localStorage.getItem('bist-macro-positions') || '[]');
+        const fundPos = JSON.parse(localStorage.getItem('bist-fund-positions') || '[]');
+        if (!macroPos.length && !fundPos.length) {
+          if (!cancelled) { setExtraValue(0); setExtraCost(0); setExtraDailyChange(0); setExtraCount(0); }
+          return;
+        }
+        const mRes = await fetch('/api/macro-assets');
+        const mj = await mRes.json();
+        const macroPriceMap: Record<string, number> = {};
+        const macroChangeMap: Record<string, number> = {};
+        if (mj.success) (mj.rows || []).forEach((r: any) => { macroPriceMap[r.key] = r.lastClose; if (r.change1d != null) macroChangeMap[r.key] = r.change1d; });
+
+        const fundCodes = Array.from(new Set(fundPos.map((p: any) => p.code)));
+        const fundPriceMap: Record<string, number> = {};
+        if (fundCodes.length) {
+          const endDate = new Date().toISOString().slice(0, 10);
+          const beginDate = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+          const fRes = await fetch('/api/teb/fund-prices', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ funds: fundCodes, beginDate, endDate }),
+          });
+          const fj = await fRes.json();
+          if (fj.success) (fj.series || []).forEach((s: any) => { if (s.values?.length) fundPriceMap[s.code] = s.values[s.values.length - 1].close; });
+        }
+
+        let value = 0, cost = 0, daily = 0, count = 0;
+        macroPos.forEach((p: any) => {
+          const cur = macroPriceMap[p.key];
+          if (cur == null) return;
+          const curVal = p.units * cur;
+          const signed = p.type === 'BUY' ? 1 : -1;
+          value += signed * curVal;
+          cost += signed * p.amount;
+          const chg = macroChangeMap[p.key];
+          if (chg != null) daily += signed * curVal * (chg / 100);
+          count += 1;
+        });
+        fundPos.forEach((p: any) => {
+          const cur = fundPriceMap[p.code];
+          if (cur == null) return;
+          const curVal = p.units * cur;
+          const signed = p.type === 'BUY' ? 1 : -1;
+          value += signed * curVal;
+          cost += signed * p.amount;
+          count += 1;
+        });
+
+        if (!cancelled) {
+          setExtraValue(value);
+          setExtraCost(cost);
+          setExtraDailyChange(daily);
+          setExtraCount(count);
+        }
+      } catch (e) {
+        console.error('[extraTotals] hata:', e);
+      }
+    };
+    compute();
+    const iv = setInterval(compute, 15 * 1000);
+    return () => { cancelled = true; clearInterval(iv); };
+  }, [mainTab]);
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col selection:bg-emerald-500/20 selection:text-emerald-300">
       {/* Toast Banner */}
@@ -413,6 +487,8 @@ export default function App() {
         isScansActive={mainTab === 'scans'}
         onOpenMacro={() => setMainTab(mainTab === 'macro' ? 'portfolio' : 'macro')}
         isMacroActive={mainTab === 'macro'}
+        onOpenTeb={() => setMainTab(mainTab === 'teb' ? 'portfolio' : 'teb')}
+        isTebActive={mainTab === 'teb'}
         onOpenCashModal={() => setIsCashModalOpen(true)}
         onOpenNewsModal={() => setIsNewsModalOpen(true)}
         onOpenBackupModal={() => setIsBackupModalOpen(true)}
@@ -475,7 +551,9 @@ export default function App() {
           </div>
         )}
 
-        {mainTab === 'macro' ? (
+        {mainTab === 'teb' ? (
+          <TebFunds onBack={() => setMainTab('portfolio')} />
+        ) : mainTab === 'macro' ? (
           /* Makro varlıklar üst navigasyondan açılır */
           <MacroAssets onBack={() => setMainTab('portfolio')} />
         ) : mainTab === 'scans' ? (
@@ -496,6 +574,10 @@ export default function App() {
               positions={positions}
               cash={portfolioData.cash}
               onOpenCashModal={() => setIsCashModalOpen(true)}
+              extraValue={extraValue}
+              extraCost={extraCost}
+              extraDailyChange={extraDailyChange}
+              extraCount={extraCount}
             />
 
             {/* Ana sekmeler: Portföy / İzleme Listesi */}
@@ -526,7 +608,13 @@ export default function App() {
 
             {mainTab === 'portfolio' && (
               <>
-                {/* Main Holdings Table & Controls */}
+                {/* Makro & Fon Pozisyonları */}
+            <MacroFundPositions
+              stockValue={positions.reduce((s, p) => s + p.currentValue, 0)}
+              stockPnL={positions.reduce((s, p) => s + (p.currentValue - p.totalCost), 0)}
+            />
+
+            {/* Main Holdings Table & Controls */}
                 <HoldingsTable
                   positions={positions}
               notes={notes}

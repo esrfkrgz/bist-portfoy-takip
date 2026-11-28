@@ -11,6 +11,15 @@ import { scanReversals } from './server/reversalScan.js';
 import { scanTdSequential, getTdSequential } from './server/tdSequential.js';
 import { runCombinedScan, getScanStatus } from './server/scanHub.js';
 import { scanMacroAssets, MACRO_ASSETS, CATEGORY_LABEL } from './server/macroAssets.js';
+import {
+  getAllFunds,
+  getFundPrices,
+  getMarifetliRates,
+  getVadeliRates,
+  compareFund,
+  calcMarifetli,
+  calcVadeli,
+} from './server/tebFunds.js';
 
 const __filename = typeof import.meta !== 'undefined' && import.meta.url
   ? fileURLToPath(import.meta.url)
@@ -594,6 +603,98 @@ app.get('/api/macro-assets', async (req, res) => {
     });
   } catch (err: any) {
     console.error('Error in /api/macro-assets:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ---------- TEB Fon & Faiz API proxy'leri ----------
+// Tüm TEB/CEPTETEB istekleri sunucu tarafında yapılır (CORS/WAF engeli).
+// ?refresh=1 → 10 dk'lık önbelleği atla.
+
+app.get('/api/teb/funds', async (req, res) => {
+  try {
+    const force = req.query.refresh === '1';
+    const funds = await getAllFunds(force);
+    res.json({ success: true, count: funds.length, funds });
+  } catch (err: any) {
+    console.error('Error in /api/teb/funds:', err);
+    res.status(502).json({ success: false, error: err.message || 'TEB fon listesi alınamadı' });
+  }
+});
+
+app.post('/api/teb/fund-prices', async (req, res) => {
+  try {
+    const force = req.query.refresh === '1';
+    const funds: string[] = Array.isArray(req.body?.funds) ? req.body.funds : [];
+    const beginDate = String(req.body?.beginDate || '');
+    const endDate = String(req.body?.endDate || '');
+    if (!funds.length || !beginDate || !endDate) {
+      return res.status(400).json({ success: false, error: 'funds, beginDate, endDate gerekli' });
+    }
+    const series = await getFundPrices(funds, beginDate, endDate, force);
+    res.json({ success: true, series });
+  } catch (err: any) {
+    console.error('Error in /api/teb/fund-prices:', err);
+    res.status(502).json({ success: false, error: err.message || 'Fon fiyatları alınamadı' });
+  }
+});
+
+app.get('/api/teb/marifetli', async (req, res) => {
+  try {
+    const force = req.query.refresh === '1';
+    const tiers = await getMarifetliRates(force);
+    res.json({ success: true, count: tiers.length, tiers });
+  } catch (err: any) {
+    console.error('Error in /api/teb/marifetli:', err);
+    res.status(502).json({ success: false, error: err.message || 'Marifetli faiz oranları alınamadı' });
+  }
+});
+
+app.get('/api/teb/vadeli', async (req, res) => {
+  try {
+    const force = req.query.refresh === '1';
+    const tiers = await getVadeliRates(force);
+    res.json({ success: true, count: tiers.length, tiers });
+  } catch (err: any) {
+    console.error('Error in /api/teb/vadeli:', err);
+    res.status(502).json({ success: false, error: err.message || 'Vadeli faiz oranları alınamadı' });
+  }
+});
+
+// Tek seferde fon vs Marifetli vs Vadeli karşılaştırması
+app.post('/api/teb/compare', async (req, res) => {
+  try {
+    const force = req.query.refresh === '1';
+    const fundCode = String(req.body?.fundCode || '');
+    const fundName = String(req.body?.fundName || fundCode);
+    const amount = Number(req.body?.amount);
+    const days = Number(req.body?.days);
+    const stopajOrani = Number(req.body?.stopajOrani) || 15;
+    if (!fundCode || !isFinite(amount) || amount <= 0 || !isFinite(days) || days <= 0) {
+      return res.status(400).json({ success: false, error: 'fundCode, amount, days gerekli' });
+    }
+    const result = await compareFund(fundCode, fundName, amount, days, stopajOrani, force);
+    res.json({ success: true, ...result });
+  } catch (err: any) {
+    console.error('Error in /api/teb/compare:', err);
+    res.status(502).json({ success: false, error: err.message || 'Karşılaştırma yapılamadı' });
+  }
+});
+
+// Marifetli hesap makinesi (tek başına)
+app.post('/api/teb/marifetli-calc', async (req, res) => {
+  try {
+    const anapara = Number(req.body?.anapara);
+    const yillikOran = Number(req.body?.yillikOran);
+    const vadesizBakiye = Number(req.body?.vadesizBakiye) || 0;
+    const gunSayisi = Number(req.body?.gunSayisi);
+    const stopajOrani = Number(req.body?.stopajOrani) || 15;
+    if (!isFinite(anapara) || anapara <= 0 || !isFinite(yillikOran) || !isFinite(gunSayisi) || gunSayisi <= 0) {
+      return res.status(400).json({ success: false, error: 'anapara, yillikOran, gunSayisi gerekli' });
+    }
+    const r = calcMarifetli(anapara, yillikOran, vadesizBakiye, gunSayisi, stopajOrani);
+    res.json({ success: true, ...r });
+  } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
