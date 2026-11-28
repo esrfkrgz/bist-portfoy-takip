@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { PriceChart } from './PriceChart';
 import { formatPercent, formatLargeNumber } from '../utils/formatters';
+import { apiUrl } from '../config';
 
 interface MacroCandle {
   t: number;
@@ -197,7 +198,7 @@ export const MacroAssets: React.FC<MacroAssetsProps> = ({ onBack }) => {
     setLoading(true);
     setError('');
     try {
-      const res = await fetch('/api/macro-assets');
+      const res = await fetch(apiUrl('/api/macro-assets'));
       const j = await res.json();
       if (j.success) {
         setRows(j.rows || []);

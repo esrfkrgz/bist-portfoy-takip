@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { EconomyNewsItem, MarketImpact } from '../types';
 import { formatDate } from '../utils/formatters';
+import { apiUrl } from '../config';
 
 interface NewsFeedModalProps {
   isOpen: boolean;
@@ -39,7 +40,7 @@ export const NewsFeedModal: React.FC<NewsFeedModalProps> = ({
     setIsLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/economy-news${refresh ? '?refresh=true' : ''}`);
+      const res = await fetch(apiUrl(`/api/economy-news${refresh ? '?refresh=true' : ''}`));
       const json = await res.json();
       if (json.success && Array.isArray(json.items)) {
         setNews(json.items);

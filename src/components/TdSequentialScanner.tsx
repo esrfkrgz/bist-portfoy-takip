@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { formatPrice, formatPercent, formatDate } from '../utils/formatters';
 import { WatchItem } from '../types';
+import { apiUrl } from '../config';
 
 interface TdSequentialScannerProps {
   isOpen: boolean;
@@ -230,7 +231,7 @@ export const TdSequentialScanner: React.FC<TdSequentialScannerProps> = ({
     try {
       const q = new URLSearchParams({ direction, limit, minScore });
       if (phaseFilter) q.set('phases', phaseFilter);
-      const res = await fetch(`/api/td-sequential?${q.toString()}`);
+      const res = await fetch(apiUrl(`/api/td-sequential?${q.toString()}`));
       const json = await res.json();
       if (json.success) {
         setRows(json.results || []);

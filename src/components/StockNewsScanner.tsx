@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { BistStock, StockNewsItem } from '../types';
 import { formatDate } from '../utils/formatters';
+import { apiUrl } from '../config';
 
 interface StockNewsScannerProps {
   stock: BistStock;
@@ -38,7 +39,7 @@ export const StockNewsScanner: React.FC<StockNewsScannerProps> = ({ stock }) => 
         company: stock.description || '',
         range: selectedRange,
       });
-      const res = await fetch(`/api/stock-news-scan?${queryParams.toString()}`);
+      const res = await fetch(apiUrl(`/api/stock-news-scan?${queryParams.toString()}`));
       const json = await res.json();
       if (json.success && Array.isArray(json.items)) {
         setScannedNews(json.items);

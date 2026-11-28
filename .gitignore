@@ -7,3 +7,7 @@ coverage/
 *.lnk
 .env*
 !.env.example
+
+
+# Android (Capacitor)
+android/

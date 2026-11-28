@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Radar, Layers, Scale, Loader2, ShieldAlert, CheckCircle2, AlertTriangle, Clock3, Info, Gauge } from 'lucide-react';
+import { apiUrl } from '../config';
 
 interface ScanSignal {
   key: string;
@@ -89,7 +90,7 @@ export const ScanStatusPanel: React.FC<{ symbol: string }> = ({ symbol }) => {
     setLoading(true);
     setError('');
     setData(null);
-    fetch(`/api/scan-status/${symbol}`)
+    fetch(apiUrl(`/api/scan-status/${symbol}`))
       .then((r) => r.json())
       .then((j) => {
         if (cancelled) return;

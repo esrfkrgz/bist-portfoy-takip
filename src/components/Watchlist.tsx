@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Eye, EyeOff, Plus, TrendingUp, TrendingDown, Search, StickyNote } from 'lucide-react';
 import { BistStock, NotesMap, WatchItem } from '../types';
 import { formatPrice, formatPercent, formatLargeNumber, formatDate } from '../utils/formatters';
+import { apiUrl } from '../config';
 
 interface WatchPerf {
   entryPrice: number | null;
@@ -36,7 +37,7 @@ export const Watchlist: React.FC<WatchlistProps> = ({
   useEffect(() => {
     if (!items.length) return;
     let cancelled = false;
-    fetch('/api/watch-performance', {
+    fetch(apiUrl('/api/watch-performance'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ items }),

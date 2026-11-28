@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { formatPrice, formatPercent, formatLargeNumber, formatDate } from '../utils/formatters';
 import { WatchItem } from '../types';
+import { apiUrl } from '../config';
 
 interface ReversalScannerProps {
   isOpen: boolean;

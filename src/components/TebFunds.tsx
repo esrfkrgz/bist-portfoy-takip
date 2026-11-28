@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { PriceChart } from './PriceChart';
 import { formatPercent, formatLargeNumber } from '../utils/formatters';
+import { apiUrl } from '../config';
 
 interface FundPricePoint {
   date: string;
@@ -113,9 +114,9 @@ export const TebFunds: React.FC<TebFundsProps> = ({ onBack }) => {
     setError('');
     try {
       const [fRes, mRes, vRes] = await Promise.all([
-        fetch(`/api/teb/funds${force ? '?refresh=1' : ''}`),
-        fetch(`/api/teb/marifetli${force ? '?refresh=1' : ''}`),
-        fetch(`/api/teb/vadeli${force ? '?refresh=1' : ''}`),
+        fetch(apiUrl(`/api/teb/funds${force ? '?refresh=1' : ''}`)),
+        fetch(apiUrl(`/api/teb/marifetli${force ? '?refresh=1' : ''}`)),
+        fetch(apiUrl(`/api/teb/vadeli${force ? '?refresh=1' : ''}`)),
       ]);
       const parse = async (r: Response, name: string) => {
         const ct = r.headers.get('content-type') || '';
@@ -151,7 +152,7 @@ export const TebFunds: React.FC<TebFundsProps> = ({ onBack }) => {
     try {
       const endDate = new Date().toISOString().slice(0, 10);
       const beginDate = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-      const res = await fetch('/api/teb/fund-prices', {
+      const res = await fetch(apiUrl('/api/teb/fund-prices'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ funds: [code], beginDate, endDate }),
@@ -211,7 +212,7 @@ export const TebFunds: React.FC<TebFundsProps> = ({ onBack }) => {
     setCmpError('');
     setComparison(null);
     try {
-      const res = await fetch('/api/teb/compare', {
+      const res = await fetch(apiUrl('/api/teb/compare'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

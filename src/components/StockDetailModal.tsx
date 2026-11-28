@@ -38,6 +38,7 @@ import { StockNewsScanner } from './StockNewsScanner';
 import { PriceChart } from './PriceChart';
 import { AiAnalysisTab } from './AiAnalysisTab';
 import { ScanStatusPanel } from './ScanStatusPanel';
+import { apiUrl } from '../config';
 
 interface StockDetailModalProps {
   stock: BistStock | null;
@@ -159,7 +160,7 @@ export const StockDetailModal: React.FC<StockDetailModalProps> = ({
     const fetchStockNews = async () => {
       setNewsLoading(true);
       try {
-        const res = await fetch(`/api/news?symbol=${encodeURIComponent(stock.symbol)}`);
+        const res = await fetch(apiUrl(`/api/news?symbol=${encodeURIComponent(stock.symbol)}`));
         const json = await res.json();
         if (json.success && Array.isArray(json.items)) {
           setNews(json.items);
@@ -174,7 +175,7 @@ export const StockDetailModal: React.FC<StockDetailModalProps> = ({
     const fetchEconomyNewsForStock = async () => {
       setEconomyNewsLoading(true);
       try {
-        const res = await fetch(`/api/economy-news?symbol=${encodeURIComponent(stock.symbol)}`);
+        const res = await fetch(apiUrl(`/api/economy-news?symbol=${encodeURIComponent(stock.symbol)}`));
         const json = await res.json();
         if (json.success && Array.isArray(json.items)) {
           setEconomyNews(json.items);
@@ -201,7 +202,7 @@ export const StockDetailModal: React.FC<StockDetailModalProps> = ({
     const fetchHistory = async () => {
       setHistoryLoading(true);
       try {
-        const res = await fetch(`/api/history/${encodeURIComponent(stock.symbol)}`);
+        const res = await fetch(apiUrl(`/api/history/${encodeURIComponent(stock.symbol)}`));
         const json = await res.json();
         if (!cancelled && json.success && json.data) {
           setHistory(json.data as StockHistory);

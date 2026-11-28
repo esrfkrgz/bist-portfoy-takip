@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { formatPrice, formatPercent, formatDate } from '../utils/formatters';
 import { WatchItem } from '../types';
+import { apiUrl } from '../config';
 
 interface ScansHubProps {
   onBack: () => void;
@@ -198,7 +199,7 @@ export const ScansHub: React.FC<ScansHubProps> = ({
     setLoading(true);
     setError('');
     try {
-      const res = await fetch(`/api/scan-hub?limit=${limit}&minScore=${minScore}`);
+      const res = await fetch(apiUrl(`/api/scan-hub?limit=${limit}&minScore=${minScore}`));
       const json = await res.json();
       if (json.success) {
         setRows(json.rows || []);

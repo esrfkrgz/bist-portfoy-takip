@@ -10,6 +10,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { formatPrice, formatPercent, formatDate } from '../utils/formatters';
+import { apiUrl } from '../config';
 
 interface AiAnalysisTabProps {
   symbol: string;
@@ -60,7 +61,7 @@ export const AiAnalysisTab: React.FC<AiAnalysisTabProps> = ({ symbol }) => {
     setLoading(true);
     setError('');
     try {
-      const res = await fetch(`/api/analysis/${encodeURIComponent(symbol)}${refresh ? '?refresh=true' : ''}`);
+      const res = await fetch(apiUrl(`/api/analysis/${encodeURIComponent(symbol)}${refresh ? '?refresh=true' : ''}`));
       const json = await res.json();
       if (json.success && json.data) setReport(json.data as Report);
       else setError(json.error || 'Analiz alınamadı');

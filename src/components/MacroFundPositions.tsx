@@ -11,6 +11,7 @@ import {
   BarChart2,
 } from 'lucide-react';
 import { formatPercent } from '../utils/formatters';
+import { apiUrl } from '../config';
 
 interface MacroPosition {
   id: string;
@@ -84,7 +85,7 @@ export const MacroFundPositions: React.FC<MacroFundPositionsProps> = ({ stockVal
     setLoading(true);
     setError('');
     try {
-      const mRes = await fetch('/api/macro-assets');
+      const mRes = await fetch(apiUrl('/api/macro-assets'));
       const mj = await mRes.json();
       if (mj.success) {
         const mp: MacroPriceMap = {};
@@ -98,7 +99,7 @@ export const MacroFundPositions: React.FC<MacroFundPositionsProps> = ({ stockVal
         try {
           const endDate = new Date().toISOString().slice(0, 10);
           const beginDate = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-          const fRes = await fetch('/api/teb/fund-prices', {
+          const fRes = await fetch(apiUrl('/api/teb/fund-prices'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ funds: codes, beginDate, endDate }),
