@@ -8,6 +8,8 @@ interface BackupFile {
   portfolio: PortfolioData;
   notes?: NotesMap;
   watchlist?: WatchItem[];
+  macroPositions?: any[];
+  fundPositions?: any[];
 }
 
 interface ExportImportModalProps {
@@ -40,11 +42,13 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
   if (!isOpen) return null;
 
   const buildBackup = (): BackupFile => ({
-    version: 2,
+    version: 3,
     exportedAt: new Date().toISOString(),
     portfolio: portfolioData,
     notes: notes || {},
     watchlist: watchlist || [],
+    macroPositions: JSON.parse(localStorage.getItem('bist-macro-positions') || '[]'),
+    fundPositions: JSON.parse(localStorage.getItem('bist-fund-positions') || '[]'),
   });
 
   const handleDownload = () => {
@@ -82,6 +86,12 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
       }
       if (Array.isArray(parsed.watchlist) && onImportWatchlist) {
         onImportWatchlist(parsed.watchlist.filter((s: any) => typeof s === 'string' || (s && typeof s.symbol === 'string')));
+      }
+      if (Array.isArray(parsed.macroPositions)) {
+        localStorage.setItem('bist-macro-positions', JSON.stringify(parsed.macroPositions));
+      }
+      if (Array.isArray(parsed.fundPositions)) {
+        localStorage.setItem('bist-fund-positions', JSON.stringify(parsed.fundPositions));
       }
       onClose();
     } catch (err: any) {
