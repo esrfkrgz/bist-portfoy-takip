@@ -27,6 +27,7 @@ import { ScansHub } from './components/ScansHub';
 import { MacroAssets } from './components/MacroAssets';
 import { TebFunds } from './components/TebFunds';
 import { MacroFundPositions } from './components/MacroFundPositions';
+import { TransactionHistory } from './components/TransactionHistory';
 import { StockDetailModal } from './components/StockDetailModal';
 import { AddTransactionModal } from './components/AddTransactionModal';
 import { BistScreener } from './components/BistScreener';
@@ -63,7 +64,7 @@ export default function App() {
     (symbol: string) => watchlist.some((w) => w.symbol === symbol),
     [watchlist]
   );
-  const [mainTab, setMainTab] = useState<'portfolio' | 'watch' | 'scans' | 'macro' | 'teb'>('portfolio');
+  const [mainTab, setMainTab] = useState<'portfolio' | 'watch' | 'scans' | 'macro' | 'teb' | 'history'>('portfolio');
 
   // 2c. Hisse notları: PC'de saklanır (sembol -> not)
   const [notes, setNotes] = useState<Record<string, { text: string; updatedAt: string }>>(getStoredNotes);
@@ -489,6 +490,8 @@ export default function App() {
         isMacroActive={mainTab === 'macro'}
         onOpenTeb={() => setMainTab(mainTab === 'teb' ? 'portfolio' : 'teb')}
         isTebActive={mainTab === 'teb'}
+        onOpenHistory={() => setMainTab(mainTab === 'history' ? 'portfolio' : 'history')}
+        isHistoryActive={mainTab === 'history'}
         onOpenCashModal={() => setIsCashModalOpen(true)}
         onOpenNewsModal={() => setIsNewsModalOpen(true)}
         onOpenBackupModal={() => setIsBackupModalOpen(true)}
@@ -551,7 +554,9 @@ export default function App() {
           </div>
         )}
 
-        {mainTab === 'teb' ? (
+        {mainTab === 'history' ? (
+          <TransactionHistory onBack={() => setMainTab('portfolio')} />
+        ) : mainTab === 'teb' ? (
           <TebFunds onBack={() => setMainTab('portfolio')} />
         ) : mainTab === 'macro' ? (
           /* Makro varlıklar üst navigasyondan açılır */

@@ -10,6 +10,7 @@ import {
   Activity,
   Radar,
   Coins,
+  History,
 } from 'lucide-react';
 import { formatDateTime } from '../utils/formatters';
 
@@ -25,6 +26,8 @@ interface HeaderProps {
   isMacroActive: boolean;
   onOpenTeb: () => void;
   isTebActive: boolean;
+  onOpenHistory: () => void;
+  isHistoryActive: boolean;
   onOpenCashModal: () => void;  onOpenNewsModal: () => void;
   onOpenBackupModal: () => void;
   totalStocksCount: number;
@@ -42,6 +45,8 @@ export const Header: React.FC<HeaderProps> = ({
   isMacroActive,
   onOpenTeb,
   isTebActive,
+  onOpenHistory,
+  isHistoryActive,
   onOpenCashModal,
   onOpenNewsModal,
   onOpenBackupModal,
@@ -169,6 +174,21 @@ export const Header: React.FC<HeaderProps> = ({
             <Wallet className="w-3.5 h-3.5" />
             <span>TEB Fonları</span>
             {isTebActive && <span className="hidden sm:inline font-normal opacity-70">· kapat</span>}
+          </button>
+
+          {/* İşlem Geçmişi Sekmesi */}
+          <button
+            onClick={onOpenHistory}
+            title="Tüm alım/satım işlemleriniz, kâr/zarar analizi ve başarı oranı"
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              isHistoryActive
+                ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/25'
+                : 'bg-slate-900/90 hover:bg-slate-800/90 border border-slate-800 text-slate-300 hover:text-white'
+            }`}
+          >
+            <History className="w-3.5 h-3.5" />
+            <span>İşlem Geçmişi</span>
+            {isHistoryActive && <span className="hidden sm:inline font-normal opacity-70">· kapat</span>}
           </button>
 
           {/* News Button */}
