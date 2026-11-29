@@ -10,6 +10,7 @@ interface BackupFile {
   watchlist?: WatchItem[];
   macroPositions?: any[];
   fundPositions?: any[];
+  transactionHistory?: any[];
 }
 
 interface ExportImportModalProps {
@@ -41,15 +42,58 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
 
   if (!isOpen) return null;
 
-  const buildBackup = (): BackupFile => ({
-    version: 3,
-    exportedAt: new Date().toISOString(),
-    portfolio: portfolioData,
-    notes: notes || {},
-    watchlist: watchlist || [],
-    macroPositions: JSON.parse(localStorage.getItem('bist-macro-positions') || '[]'),
-    fundPositions: JSON.parse(localStorage.getItem('bist-fund-positions') || '[]'),
-  });
+  const buildBackup = (): BackupFile => {
+    // Tüm işlem kayıtlarını tek listede topla (işlem geçmişi sayfası için)
+    const stockTx = (portfolioData.transactions || []).map((t: any) => ({
+      source: 'stock',
+      id: t.id,
+      asset: t.symbol,
+      name: t.symbol,
+      type: t.type,
+      units: t.shares,
+      price: t.price,
+      amount: t.totalAmount,
+      currency: 'TL',
+      date: t.date,
+      note: t.note || '',
+    }));
+    const macroTx = JSON.parse(localStorage.getItem('bist-macro-positions') || '[]').map((p: any) => ({
+      source: 'macro',
+      id: p.id,
+      asset: p.key,
+      name: p.short || p.name,
+      type: p.type,
+      units: p.units,
+      price: p.price,
+      amount: p.amount,
+      currency: p.currency || 'TL',
+      date: (p.date || '').slice(0, 10),
+      note: p.note || '',
+    }));
+    const fundTx = JSON.parse(localStorage.getItem('bist-fund-positions') || '[]').map((p: any) => ({
+      source: 'fund',
+      id: p.id,
+      asset: p.code,
+      name: p.name || p.code,
+      type: p.type,
+      units: p.units,
+      price: p.price,
+      amount: p.amount,
+      currency: 'TL',
+      date: (p.date || '').slice(0, 10),
+      note: p.note || '',
+    }));
+    return {
+      version: 4,
+      exportedAt: new Date().toISOString(),
+      portfolio: portfolioData,
+      notes: notes || {},
+      watchlist: watchlist || [],
+      macroPositions: JSON.parse(localStorage.getItem('bist-macro-positions') || '[]'),
+      fundPositions: JSON.parse(localStorage.getItem('bist-fund-positions') || '[]'),
+      transactionHistory: [...stockTx, ...macroTx, ...fundTx],
+    };
+  };
 
   const handleDownload = () => {
     const jsonString = JSON.stringify(buildBackup(), null, 2);
@@ -93,6 +137,8 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
       if (Array.isArray(parsed.fundPositions)) {
         localStorage.setItem('bist-fund-positions', JSON.stringify(parsed.fundPositions));
       }
+      // transactionHistory varsa zaten macroPositions/fundPositions/portfolio.transactions
+      // üzerinden geri yüklendi; ek bir işlem gerekmez. Sadece bilgi amaçlı.
       onClose();
     } catch (err: any) {
       setError('JSON ayrıştırma hatası: ' + err.message);
