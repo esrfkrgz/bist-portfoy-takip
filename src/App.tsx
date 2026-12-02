@@ -34,6 +34,9 @@ import { BistScreener } from './components/BistScreener';
 import { CashModal } from './components/CashModal';
 import { NewsFeedModal } from './components/NewsFeedModal';
 import { ExportImportModal } from './components/ExportImportModal';
+import { MobileBottomNav } from './components/MobileBottomNav';
+import { ServerSettingsModal } from './components/ServerSettingsModal';
+import { apiUrl } from './config';
 import {
   TrendingUp,
   TrendingDown,
@@ -86,6 +89,7 @@ export default function App() {
   const [isCashModalOpen, setIsCashModalOpen] = useState(false);
   const [isNewsModalOpen, setIsNewsModalOpen] = useState(false);
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
+  const [isServerModalOpen, setIsServerModalOpen] = useState(false);
 
   // 4. Toast notification state
   const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'info' } | null>(null);
@@ -175,7 +179,7 @@ export default function App() {
     setIsLoadingStocks(true);
     setFetchError(null);
     try {
-      const url = forceRefresh ? '/api/stocks?refresh=true' : '/api/stocks';
+      const url = apiUrl(forceRefresh ? '/api/stocks?refresh=true' : '/api/stocks');
       const response = await fetch(url);
       const json = await response.json();
 
@@ -405,7 +409,7 @@ export default function App() {
           if (!cancelled) { setExtraValue(0); setExtraCost(0); setExtraDailyChange(0); setExtraCount(0); }
           return;
         }
-        const mRes = await fetch('/api/macro-assets');
+        const mRes = await fetch(apiUrl('/api/macro-assets'));
         const mj = await mRes.json();
         const macroPriceMap: Record<string, number> = {};
         const macroChangeMap: Record<string, number> = {};
@@ -416,7 +420,7 @@ export default function App() {
         if (fundCodes.length) {
           const endDate = new Date().toISOString().slice(0, 10);
           const beginDate = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-          const fRes = await fetch('/api/teb/fund-prices', {
+          const fRes = await fetch(apiUrl('/api/teb/fund-prices'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ funds: fundCodes, beginDate, endDate }),
@@ -466,7 +470,7 @@ export default function App() {
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col selection:bg-emerald-500/20 selection:text-emerald-300">
       {/* Toast Banner */}
       {toastMessage && (
-        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 px-4 py-3 rounded-xl bg-slate-900 border border-emerald-500/40 text-emerald-300 text-xs font-semibold shadow-2xl shadow-emerald-500/20 animate-in fade-in slide-in-from-bottom-3 duration-200">
+        <div className="fixed bottom-20 md:bottom-5 right-4 md:right-5 z-50 flex items-center gap-2 px-4 py-3 rounded-xl bg-slate-900 border border-emerald-500/40 text-emerald-300 text-xs font-semibold shadow-2xl shadow-emerald-500/20 animate-in fade-in slide-in-from-bottom-3 duration-200">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{toastMessage.text}</span>
         </div>
@@ -495,6 +499,7 @@ export default function App() {
         onOpenCashModal={() => setIsCashModalOpen(true)}
         onOpenNewsModal={() => setIsNewsModalOpen(true)}
         onOpenBackupModal={() => setIsBackupModalOpen(true)}
+        onOpenServerModal={() => setIsServerModalOpen(true)}
         totalStocksCount={stocks.length}
       />
 
@@ -537,7 +542,7 @@ export default function App() {
       )}
 
       {/* Main Container */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 lg:px-8 py-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-4 lg:px-8 py-4 sm:py-6 pb-24 md:pb-6">
         {/* Error warning if TradingView API fails */}
         {fetchError && (
           <div className="mb-6 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs flex items-center justify-between">
@@ -773,6 +778,22 @@ export default function App() {
           saveStoredWatchlist(items);
         }}
         onResetData={handleResetData}
+      />
+
+      <ServerSettingsModal
+        isOpen={isServerModalOpen}
+        onClose={() => setIsServerModalOpen(false)}
+        onSaved={() => fetchStocksData(true)}
+      />
+
+      <MobileBottomNav
+        mainTab={mainTab}
+        onSelectTab={(tab) => setMainTab(tab)}
+        onOpenScreener={() => setIsScreenerOpen(true)}
+        onOpenNewsModal={() => setIsNewsModalOpen(true)}
+        onOpenCashModal={() => setIsCashModalOpen(true)}
+        onOpenBackupModal={() => setIsBackupModalOpen(true)}
+        onOpenServerModal={() => setIsServerModalOpen(true)}
       />
     </div>
   );

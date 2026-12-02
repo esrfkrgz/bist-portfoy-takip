@@ -1,13 +1,35 @@
 import { GoogleGenAI } from '@google/genai';
 
 let aiClient: GoogleGenAI | null = null;
+let aiClientKey: string | null = null;
+
+function resolveGeminiApiKey(): string | null {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const stored = localStorage.getItem('bist_gemini_api_key')?.trim();
+      if (stored) return stored;
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    if (typeof process !== 'undefined' && process.env?.GEMINI_API_KEY) {
+      return process.env.GEMINI_API_KEY;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
 
 export function getGenAIClient(): GoogleGenAI | null {
-  if (!process.env.GEMINI_API_KEY) {
+  const key = resolveGeminiApiKey();
+  if (!key) {
     return null;
   }
-  if (!aiClient) {
-    aiClient = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  if (!aiClient || aiClientKey !== key) {
+    aiClient = new GoogleGenAI({ apiKey: key });
+    aiClientKey = key;
   }
   return aiClient;
 }

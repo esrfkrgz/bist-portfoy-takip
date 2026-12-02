@@ -1,10 +1,12 @@
 import 'dotenv/config';
 import express from 'express';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
 import { getEvaluatedEconomyNews, getEconomyNewsForStock } from './server/economyNewsService.js';
 import { scanNewsForStock } from './server/stockNewsScanner.js';
+import { fetchBistStocksFromTradingView } from './server/tradingViewScanner.js';
 import { getHistory } from './server/marketHistory.js';
 import { getStockAnalysis } from './server/stockAnalysis.js';
 import { scanReversals } from './server/reversalScan.js';
@@ -31,6 +33,23 @@ const PORT = Number(process.env.PORT) || 3888;
 
 app.use(express.json());
 
+// CORS: Mobil uygulama (Capacitor WebView) ve yerel ag/harici istemciler icin
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  } else {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(204);
+  }
+  next();
+});
+
 // In-memory cache for BIST stock scan data
 interface CachedData {
   timestamp: number;
@@ -39,204 +58,6 @@ interface CachedData {
 
 let stockCache: CachedData | null = null;
 const CACHE_TTL_MS = 60 * 1000; // 1 minute cache
-
-const TV_SCAN_COLUMNS = [
-  'name',
-  'close',
-  'change',
-  'volume',
-  'Value.Traded',
-  'high',
-  'low',
-  'open',
-  'price_52_week_high',
-  'price_52_week_low',
-  'market_cap_basic',
-  'price_earnings_ttm',
-  'price_book_ratio',
-  'Recommend.All',
-  'Recommend.Other',
-  'Recommend.MA',
-  'RSI',
-  'description',
-  'sector',
-  'dividend_yield_recent',
-  // price_book_fq: PD/DD'nin FQ (son çeyrek) bazlı karşılığı.
-  // price_book_ratio bazı hisselerde (örn. PAPIL) null dönerken fq dolu oluyor (veya tersi),
-  // bu yüzden ikisini de çekip dolu olanı kullanıyoruz.
-  'price_book_fq',
-  // ---- Temel analiz (gelir tablosu TTM, bilanço FQ, oranlar) ----
-  // TradingView bu alanları bilmeyen/negatif/kayıp veride null döner; frontend "—" gösterir.
-  'total_revenue_ttm',              // 21: Satışlar (TTM, TL)
-  'gross_profit_ttm',               // 22: Brüt kâr (TTM)
-  'oper_income_ttm',                // 23: Esas faaliyet kârı (TTM)
-  'net_income_ttm',                 // 24: Net kâr (TTM)
-  'ebitda_ttm',                     // 25: FAVÖK (TTM)
-  'earnings_per_share_diluted_ttm', // 26: HBK (seyreltilmiş, TTM)
-  'revenue_per_share_ttm',          // 27: Pay başına satış (TTM)
-  'total_assets_fq',                // 28: Toplam varlıklar (son çeyrek)
-  'total_liabilities_fq',           // 29: Toplam yükümlülükler
-  'total_equity_fq',                // 30: Özkaynaklar
-  'total_debt_fq',                  // 31: Toplam borç
-  'net_debt_fq',                    // 32: Net borç
-  'current_ratio_fq',               // 33: Cari oran
-  'quick_ratio_fq',                 // 34: Likidite (asit-test) oranı
-  'return_on_equity_fq',            // 35: ROE (%, FQ)
-  'enterprise_value_fq',            // 36: Firma değeri (FD)
-  'price_sales_current',            // 37: Fiyat/Satışlar
-  'price_cash_flow_current',        // 38: Fiyat/Nakit Akışı
-  'price_free_cash_flow_current',   // 39: Fiyat/Serbest Nakit Akışı
-  'free_cash_flow_ttm',             // 40: Serbest nakit akışı (TTM)
-  'beta_1_year',                    // 41: Beta (1 yıl)
-  'float_shares_outstanding',       // 42: Fiili dolaşımdaki pay (adet)
-  'total_shares_outstanding_fundamental', // 43: Toplam pay adedi
-  'number_of_employees',            // 44: Çalışan sayısı
-  'earnings_release_next_date',     // 45: Sonraki beklenen bilanço tarihi (unix sn)
-  'earnings_release_date',          // 46: Son bilanço tarihi (unix sn)
-  'dividend_ex_date_recent',        // 47: Son temettü tarihi (unix sn)
-  'total_revenue_fq',               // 48: Son çeyrek satışlar
-  'net_income_fq',                  // 49: Son çeyrek net kâr
-  'ebitda_fq',                      // 50: Son çeyrek FAVÖK
-  'dividends_yield_current',        // 51: Temettü verimi (cari, %; recent boşsa fallback)
-];
-
-async function fetchBistStocksFromTradingView() {
-  const url = 'https://scanner.tradingview.com/turkey/scan';
-  const payload = {
-    filter: [],
-    options: { lang: 'tr' },
-    symbols: { query: { types: [] }, tickers: [] },
-    columns: TV_SCAN_COLUMNS,
-    sort: { sortBy: 'Value.Traded', sortOrder: 'desc' },
-    range: [0, 800],
-  };
-
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-    },
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    throw new Error(`TradingView scanner responded with status: ${response.status}`);
-  }
-
-  const json = await response.json();
-  const data = json.data || [];
-
-  return data.map((item: any) => {
-    const d = item.d || [];
-    const symbol = item.s ? item.s.replace('BIST:', '') : d[0] || '';
-    const num = (i: number): number | null => (typeof d[i] === 'number' ? d[i] : null);
-    const close = num(1) ?? 0;
-
-    const revenueTtm = num(21);
-    const grossProfitTtm = num(22);
-    const operatingIncomeTtm = num(23);
-    const netIncomeTtm = num(24);
-    const ebitdaTtm = num(25);
-    const epsDilutedTtm = num(26);
-    const totalAssetsFq = num(28);
-    const totalLiabilitiesFq = num(29);
-    const totalEquityFq = num(30);
-    const enterpriseValueFq = num(36);
-    const floatShares = num(42);
-    const totalShares = num(43);
-    const dividendYield = num(19) ?? num(51);
-
-    const pct = (part: number | null, whole: number | null): number | null =>
-      part !== null && whole !== null && whole !== 0 ? (part / whole) * 100 : null;
-
-    return {
-      symbol: symbol,
-      ticker: symbol,
-      fullSymbol: item.s || `BIST:${symbol}`,
-      name: d[0] || symbol,
-      close: close,
-      change: typeof d[2] === 'number' ? d[2] : 0,
-      volume: typeof d[3] === 'number' ? d[3] : 0,
-      valueTraded: typeof d[4] === 'number' ? d[4] : 0,
-      high: typeof d[5] === 'number' ? d[5] : 0,
-      low: typeof d[6] === 'number' ? d[6] : 0,
-      open: typeof d[7] === 'number' ? d[7] : 0,
-      week52High: typeof d[8] === 'number' ? d[8] : 0,
-      week52Low: typeof d[9] === 'number' ? d[9] : 0,
-      marketCap: typeof d[10] === 'number' ? d[10] : 0,
-      peRatio: typeof d[11] === 'number' ? d[11] : null,
-      // PD/DD: önce price_book_fq (d[20]), yoksa price_book_ratio (d[12]).
-      // TradingView negatif/eksik defter değerinde iki alandan birini null bırakabiliyor.
-      pbRatio:
-        typeof d[20] === 'number'
-          ? d[20]
-          : typeof d[12] === 'number'
-            ? d[12]
-            : null,
-      technicalRating: typeof d[13] === 'number' ? d[13] : 0, // > 0.5 Strong Buy, > 0.1 Buy, etc.
-      oscillatorRating: typeof d[14] === 'number' ? d[14] : 0,
-      maRating: typeof d[15] === 'number' ? d[15] : 0,
-      rsi: typeof d[16] === 'number' ? d[16] : null,
-      description: d[17] || symbol,
-      sector: d[18] || 'Diğer',
-      dividendYield: dividendYield,
-      // ---- Temel analiz: gelir tablosu (TTM) ----
-      revenueTtm: revenueTtm,
-      grossProfitTtm: grossProfitTtm,
-      operatingIncomeTtm: operatingIncomeTtm,
-      netIncomeTtm: netIncomeTtm,
-      ebitdaTtm: ebitdaTtm,
-      epsDilutedTtm: epsDilutedTtm,
-      revenuePerShareTtm: num(27),
-      // ---- Temel analiz: son çeyrek snapshot ----
-      revenueFq: num(48),
-      netIncomeFq: num(49),
-      ebitdaFq: num(50),
-      // ---- Temel analiz: bilanço (FQ) ----
-      totalAssetsFq: totalAssetsFq,
-      totalLiabilitiesFq: totalLiabilitiesFq,
-      totalEquityFq: totalEquityFq,
-      totalDebtFq: num(31),
-      netDebtFq: num(32),
-      currentRatioFq: num(33),
-      quickRatioFq: num(34),
-      roeFq: num(35),
-      // ---- Hesaplanan marjlar / oranlar (%, null-güvenli) ----
-      grossMarginTtm: pct(grossProfitTtm, revenueTtm),
-      operatingMarginTtm: pct(operatingIncomeTtm, revenueTtm),
-      netMarginTtm: pct(netIncomeTtm, revenueTtm),
-      ebitdaMarginTtm: pct(ebitdaTtm, revenueTtm),
-      roaTtm: pct(netIncomeTtm, totalAssetsFq),
-      debtToEquityFq: totalLiabilitiesFq !== null && totalEquityFq ? totalLiabilitiesFq / totalEquityFq : null,
-      // ---- Değerleme ----
-      enterpriseValueFq: enterpriseValueFq,
-      evEbitda: enterpriseValueFq !== null && ebitdaTtm ? enterpriseValueFq / ebitdaTtm : null,
-      evSales: enterpriseValueFq !== null && revenueTtm ? enterpriseValueFq / revenueTtm : null,
-      priceSales: num(37),
-      priceCashFlow: num(38),
-      priceFreeCashFlow: num(39),
-      freeCashFlowTtm: num(40),
-      // Temettü dağıtım oranı ≈ (verim% × fiyat) / HBK — üçü de varsa hesaplanır
-      payoutRatio:
-        dividendYield !== null && epsDilutedTtm
-          ? ((dividendYield / 100) * close) / epsDilutedTtm * 100
-          : null,
-      // ---- Piyasa yapısı ----
-      beta1y: num(41),
-      floatShares: floatShares,
-      totalSharesOut: totalShares,
-      freeFloatPct: pct(floatShares, totalShares),
-      // Ödenmiş sermaye ≈ pay adedi × 1₺ nominal değer (BIST payları 1₺ nominaldir)
-      paidCapital: totalShares !== null ? totalShares * 1 : null,
-      employees: num(44),
-      // ---- Takvim (unix saniye; frontend formatDate ile gösterir) ----
-      nextEarningsDate: num(45),
-      lastEarningsDate: num(46),
-      lastDividendDate: num(47),
-    };
-  });
-}
 
 // API Routes
 app.get('/api/health', (req, res) => {
@@ -789,6 +610,14 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running on http://localhost:${PORT}`);
+    const nets = os.networkInterfaces();
+    for (const name of Object.keys(nets)) {
+      for (const net of nets[name] || []) {
+        if (net.family === 'IPv4' && !net.internal) {
+          console.log(`Mobile / LAN access: http://${net.address}:${PORT}`);
+        }
+      }
+    }
   });
 }
 

@@ -11,6 +11,7 @@ import {
   Radar,
   Coins,
   History,
+  Server,
 } from 'lucide-react';
 import { formatDateTime } from '../utils/formatters';
 
@@ -28,8 +29,10 @@ interface HeaderProps {
   isTebActive: boolean;
   onOpenHistory: () => void;
   isHistoryActive: boolean;
-  onOpenCashModal: () => void;  onOpenNewsModal: () => void;
+  onOpenCashModal: () => void;
+  onOpenNewsModal: () => void;
   onOpenBackupModal: () => void;
+  onOpenServerModal: () => void;
   totalStocksCount: number;
 }
 
@@ -50,10 +53,11 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenCashModal,
   onOpenNewsModal,
   onOpenBackupModal,
+  onOpenServerModal,
   totalStocksCount,
 }) => {
   return (
-    <header className="sticky top-0 z-30 bg-slate-950/85 backdrop-blur-md border-b border-slate-800/80 px-4 lg:px-8 py-3 transition-colors">
+    <header className="sticky top-0 z-30 bg-slate-950/85 backdrop-blur-md border-b border-slate-800/80 px-4 lg:px-8 py-3 pt-[calc(0.75rem+env(safe-area-inset-top))] transition-colors">
       <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center md:justify-between gap-3">
         {/* Left: Brand & Status */}
         <div className="flex items-center justify-between">
@@ -88,6 +92,13 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Mobile quick actions */}
           <div className="flex md:hidden items-center gap-1.5">
             <button
+              onClick={onOpenServerModal}
+              className="p-2 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 hover:text-white"
+              title="Sunucu Bağlantısı"
+            >
+              <Server className="w-4 h-4" />
+            </button>
+            <button
               onClick={onRefresh}
               disabled={isLoading}
               className="p-2 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 hover:text-white"
@@ -105,8 +116,8 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Right: Controls & Actions */}
-        <div className="flex items-center flex-wrap gap-2">
+        {/* Right: Controls & Actions (desktop only; mobile uses bottom nav) */}
+        <div className="hidden md:flex items-center flex-wrap gap-2">
           {/* Refresh Button */}
           <button
             onClick={onRefresh}
@@ -218,6 +229,15 @@ export const Header: React.FC<HeaderProps> = ({
             title="Portföyü İçe/Dışa Aktar"
           >
             <Download className="w-3.5 h-3.5 text-slate-400" />
+          </button>
+
+          {/* Server Settings Button */}
+          <button
+            onClick={onOpenServerModal}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800/90 border border-slate-800 text-xs font-medium text-slate-300 hover:text-white transition-all"
+            title="Sunucu & Mobil Bağlantı Ayarları"
+          >
+            <Server className="w-3.5 h-3.5 text-slate-400" />
           </button>
 
           {/* Add Transaction Button */}
